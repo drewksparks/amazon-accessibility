@@ -12,7 +12,8 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import semicoloncolonel.mobilestream.patches.amazon.shared.Constants
-import semicoloncolonel.mobilestream.patches.shared.misc.AI_FILTER
+
+private const val AI_FILTER = "Lsemicoloncolonel/mobilestream/extension/shared/misc/AiFeatureFilter;"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Disable AI (OPT-IN, default OFF).

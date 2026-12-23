@@ -1,4 +1,4 @@
-rootProject.name = "mobile-morphe-patches"
+rootProject.name = "amazon-accessibility"
 
 pluginManagement {
     repositories {
@@ -26,4 +26,3 @@ settings {
         proguardFiles(rootProject.projectDir.resolve("extensions/proguard-rules.pro").toString())
     }
 }
-
