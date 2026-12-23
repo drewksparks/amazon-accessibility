@@ -30,5 +30,10 @@ val largeTextPatch = shoppingPatch(
 
 @Suppress("unused")
 val askDrewPatch = shoppingPatch(
-    "Ask Drew", "Open a text draft with an Amazon US product link.", "share"
+    "Ask Drew", "Replace search Add to cart and product Buy Now with text shortcuts.", "share"
+)
+
+@Suppress("unused")
+val simpleShoppingPatch = shoppingPatch(
+    "Simple browsing", "Hide shopping extras and the labeled bottom menu tab.", "simple"
 )

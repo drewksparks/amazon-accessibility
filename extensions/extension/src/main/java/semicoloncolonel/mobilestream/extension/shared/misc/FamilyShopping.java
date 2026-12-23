@@ -29,6 +29,65 @@ public final class FamilyShopping {
         if (origin(view) != null) view.evaluateJavascript(Scripts.LAYOUT, null);
     }
 
+    public static void simple(WebView view) {
+        if (view == null) return;
+        if (origin(view) != null) view.evaluateJavascript(Scripts.SIMPLE, null);
+        view.post(() -> hideMenu(view));
+        view.postDelayed(() -> hideMenu(view), 1000L);
+    }
+
+    // Match a native bottom row by the last two tabs, never by index alone.
+    private static void hideMenu(WebView web) {
+        if (!web.isAttachedToWindow()) return;
+        android.view.View root = web.getRootView();
+        int[] point = new int[2];
+        root.getLocationOnScreen(point);
+        findBar(root, point[1] + root.getHeight() * 3 / 4, root.getWidth());
+    }
+
+    private static boolean findBar(android.view.View node, int bottom, int width) {
+        if (!(node instanceof android.view.ViewGroup) || node instanceof WebView
+                || node.getVisibility() != android.view.View.VISIBLE) return false;
+        android.view.ViewGroup group = (android.view.ViewGroup) node;
+        int n = group.getChildCount();
+        if (n >= 3 && n <= 6 && group.getWidth() >= width * 3 / 4) {
+            android.view.View menu = group.getChildAt(n - 1);
+            android.view.View cart = group.getChildAt(n - 2);
+            int[] pos = new int[2];
+            menu.getLocationOnScreen(pos);
+            if (pos[1] >= bottom && menu.getLeft() >= cart.getRight() && cart.getWidth() > 0
+                    && menu.getWidth() > 0 && menu.getWidth() <= width / 3
+                    && identifies(menu, true, 4) && identifies(cart, false, 4)) {
+                menu.setVisibility(android.view.View.GONE);
+                return true;
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            if (findBar(group.getChildAt(i), bottom, width)) return true;
+        }
+        return false;
+    }
+
+    private static boolean identifies(android.view.View node, boolean menu, int depth) {
+        String label = String.valueOf(node.getContentDescription()).toLowerCase(java.util.Locale.US);
+        String id = "";
+        if (node.getId() > 0) {
+            try {
+                id = node.getResources().getResourceEntryName(node.getId()).toLowerCase(java.util.Locale.US);
+            } catch (android.content.res.Resources.NotFoundException ignored) { }
+        }
+        if (menu ? label.matches("(open |main |navigation )?(menu|hamburger)([ ,].*)?")
+                || id.contains("hamburger") || id.contains("menu_tab") || id.contains("tab_menu")
+                : label.contains("cart") || id.contains("cart")) return true;
+        if (depth > 0 && node instanceof android.view.ViewGroup && !(node instanceof WebView)) {
+            android.view.ViewGroup group = (android.view.ViewGroup) node;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (identifies(group.getChildAt(i), menu, depth - 1)) return true;
+            }
+        }
+        return false;
+    }
+
     public static void share(WebView view) {
         Uri site = origin(view);
         if (site == null || android.os.Build.VERSION.SDK_INT < 23) return;

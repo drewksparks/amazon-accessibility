@@ -1,26 +1,48 @@
-"""Offline Amazon-like fixture. No account, device, or actual messaging."""
+"""Offline synthetic WebView fixtures. No account or real messaging."""
 from playwright.sync_api import sync_playwright
 from pathlib import Path
 
-layout, share = [Path('web/' + name + '.js').read_text() for name in ('layout','share')]
+layout, share, simple = [Path('web/' + n + '.js').read_text() for n in ('layout','share','simple')]
 fixture = """
-<style>html{font-size:32px} h2,#productTitle{height:20px;white-space:nowrap;overflow:hidden}</style>
-<section data-component-type="s-search-result" data-asin="B000000001"><h2>Very long example listing with a verylongunbrokenwordfortesting</h2></section>
-<div id="title_feature_div"><div id="productTitle">Very long product name for a narrow screen</div></div>
+<style>
+html{font-size:32px} h2,#productTitle{height:20px;white-space:nowrap;overflow:hidden}
+section{display:grid;grid-template-columns:38% minmax(0,1fr)}
+section > div{min-width:0}.a-button{display:block}button{max-width:100%}
+</style>
+<section data-component-type="s-search-result" data-asin="B000000001">
+  <aside>Photo</aside><div>
+    <h2>Long example listing with a verylongunbrokenwordfortesting</h2>
+    <button aria-label="Like">Heart</button>
+    <span class="s-social-proof-text">500 bought</span>
+    <form><span class="a-button"><input type="submit" name="submit.add-to-cart">
+    <span class="a-button-text">Add to cart</span></span></form>
+  </div>
+</section>
+<section data-component-type="s-search-result" data-asin="B000000004">
+  <aside>Photo</aside><div><a href="/dp/B000000004">See options</a></div>
+</section>
+<div id="dp">
+  <div id="title_feature_div"><div id="productTitle">Example product name for a narrow screen</div></div>
+  <button aria-label="Share">Share</button><div id="protectionPlan_feature_div">Plan</div>
+  <input type="hidden" id="ASIN" value="B000000002">
+  <form id="buybox">
+    <button id="add-to-cart-button" type="button" onclick="window.cart++">Add to cart</button>
+    <div id="buyNow_feature_div"><span class="a-button">
+      <input type="submit" id="buy-now-button" value="Buy Now">
+      <span class="a-button-text">Buy Now</span></span></div>
+  </form>
+</div>
+<script>window.cart=0; window.orders=0; document.onsubmit=e=>{e.preventDefault();window.orders++}</script>
 """
 with sync_playwright() as p:
     browser = p.chromium.launch()
     page = browser.new_page()
+    page.set_default_timeout(4000)
     page.route('**/*', lambda route: route.fulfill(content_type="text/html",body=fixture))
-    for width in (280, 320, 412):
-        page.set_viewport_size(dict(width=width,height=800))
-        page.goto('https://www.amazon.com/dp/B000000002?ref=test')
-        page.add_script_tag(content=layout)
-        page.add_script_tag(content=layout)
-        assert page.locator('#family-layout').count() == 1
-        assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth')
-        for selector in ('h2','#productTitle'):
-            assert page.locator(selector).evaluate('e => e.offsetHeight > 40 && e.scrollHeight <= e.clientHeight')
+
+    def inject():
+        for script in (layout,simple,layout,simple):
+            page.add_script_tag(content=script)
         assert page.evaluate(share.rstrip().rstrip(';'))
         assert not page.evaluate(share.rstrip().rstrip(';'))
         page.evaluate("""() => {
@@ -29,25 +51,57 @@ with sync_playwright() as p:
           channel.port1.onmessage = e => ids.push(e.data);
           dispatchEvent(new MessageEvent('message',{data:'family-port-v1',ports:[channel.port2]}));
         }""")
-        buttons = page.locator('.family-share')
-        assert buttons.count() == 2
-        buttons.first.evaluate('e => e.click()')
-        buttons.first.click()
-        buttons.last.click()
+
+    for width in (280, 320, 344, 412):
+        page.set_viewport_size(dict(width=width,height=800))
+        page.goto('https://www.amazon.com/dp/B000000002?ref=test')
+        inject()
+        assert page.locator('#family-layout').count() == 1
+        assert page.locator('#family-simple').count() == 1
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        for selector in ('h2','#productTitle'):
+            assert page.locator(selector).evaluate('e => e.offsetHeight > 40 && e.scrollHeight <= e.clientHeight')
+        for sel in ('section .a-button','#buy-now-button','[aria-label=Like]','[aria-label=Share]',
+                    '.s-social-proof-text','#protectionPlan_feature_div'):
+            assert not page.locator(sel).is_visible(), sel
+        assert page.get_by_text('See options').is_visible()
+        send = page.get_by_role('button',name='Send to Drew')
+        ask = page.get_by_role('button',name='Ask Drew')
+        assert send.count() == 2 and ask.count() == 1
+        assert send.first.evaluate("""e => {
+          const b = e.getBoundingClientRect();
+          const title = document.querySelector('h2').getBoundingClientRect();
+          return b.top >= title.bottom && b.left >= title.left && b.height>=48 && e.scrollWidth<=e.clientWidth;
+        }""")
+        send.first.evaluate('e => e.click()')
+        send.first.click()
+        send.last.click()
+        ask.click()
+        page.locator('#add-to-cart-button').click()
         page.evaluate("""() => {
+          document.querySelector('#ASIN').value='B000000005';
           const card = document.querySelector('section');
           card.dataset.asin = 'B000000003';
-          document.body.insertAdjacentHTML('beforeend','<section data-component-type="s-search-result" data-asin="B000000004"></section>');
+          card.querySelector('form').innerHTML='<button>Add to Cart</button>';
         }""")
-        buttons.first.click()
-        buttons.nth(2).click(timeout=2500)
-        page.wait_for_function('ids.length >= 4',timeout=2000)
-        assert page.evaluate('ids') == ['B000000001','B000000002','B000000003','B000000004']
+        page.wait_for_function("document.querySelector('form .family-share') !== null")
+        send.first.click()
+        ask.click()
+        page.wait_for_function('ids.length >= 5')
+        assert page.evaluate('ids') == ['B000000001','B000000004','B000000002','B000000003','B000000005']
+        assert page.evaluate('[window.orders,window.cart]') == [0,1]
+        assert page.locator('.family-share').count() == 3
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         print(width, 'px passed')
+    page.goto('https://www.amazon.com/gp/cart/view.html')
+    page.evaluate("document.querySelectorAll('section').forEach(el=>el.remove())")
+    inject()
+    assert not page.locator('.family-share').count()
+    assert page.locator('#add-to-cart-button').is_visible()
     page.goto('https://www.amazon.com.example.org/dp/B000000002')
     assert not page.evaluate(share.rstrip().rstrip(';'))
-    page.add_script_tag(content=layout)
-    assert not page.locator('#family-layout').count()
-    print('Origin check passed')
+    for script in (layout,simple):
+        page.add_script_tag(content=script)
+    assert not page.locator('#family-layout,#family-simple').count()
+    print('Cart and origin checks passed')
     browser.close()
