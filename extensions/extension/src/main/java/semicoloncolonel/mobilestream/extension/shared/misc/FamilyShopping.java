@@ -42,7 +42,36 @@ public final class FamilyShopping {
         android.view.View root = web.getRootView();
         int[] point = new int[2];
         root.getLocationOnScreen(point);
+        hideSearchExtras(root, point[1] + root.getHeight() / 4, root.getWidth());
         findBar(root, point[1] + root.getHeight() * 3 / 4, root.getWidth());
+    }
+
+    // Never hide the search field or an unlabeled button by position alone.
+    private static void hideSearchExtras(android.view.View v, int limit, int width) {
+        if (v instanceof WebView || v.getVisibility() != android.view.View.VISIBLE) return;
+        if ((v.isClickable() || v instanceof android.widget.ImageView)
+                && !(v instanceof android.widget.EditText) && v.getWidth() > 0 && v.getWidth() < width / 4) {
+            String label = String.valueOf(v.getContentDescription()).toLowerCase(java.util.Locale.US);
+            String id = "";
+            if (v.getId() > 0) {
+                try {
+                    id = v.getResources().getResourceEntryName(v.getId()).toLowerCase(java.util.Locale.US);
+                } catch (android.content.res.Resources.NotFoundException ignored) { }
+            }
+            if (label.matches(".*(voice search|search by voice|search with voice|search with your voice|camera search|search with camera|search with your camera|search by image|amazon lens|visual search).*")
+                    || id.matches(".*(search.*(camera|voice|mic_button|lens)|(camera|voice|lens).*search).*")) {
+                int[] pos = new int[2];
+                v.getLocationOnScreen(pos);
+                if (pos[1] < limit) {
+                    v.setVisibility(android.view.View.GONE);
+                    return;
+                }
+            }
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); i++) hideSearchExtras(group.getChildAt(i), limit, width);
+        }
     }
 
     private static boolean findBar(android.view.View node, int bottom, int width) {

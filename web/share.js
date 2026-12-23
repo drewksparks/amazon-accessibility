@@ -60,7 +60,7 @@
       });
       if (!excluded() && valid(productId())) {
         const scope = document.querySelector('#dp, #dp-container') || document;
-        let found = false;
+        const buys = new Set();
         let cart;
         for (const el of scope.querySelectorAll(controls + ',#buyNow_feature_div,#buyNow')) {
           if (el.closest(card + ',.a-carousel-card,[data-asin].s-result-item,.family-share')) continue;
@@ -69,24 +69,34 @@
             if (el.matches('#buyNow_feature_div,#buyNow') && [...el.querySelectorAll(controls)]
                 .some(child => action(child) === 'buy')) continue;
             const anchor = slot(el);
-            if (![...wanted.keys()].some(other => other.contains(anchor))) {
-              place(el,null,true);
-              found ||= wanted.has(anchor);
-            }
+            if (![...buys].some(other => other.contains(anchor))) buys.add(anchor);
           } else if (kind === 'cart' && !cart) cart = el;
         }
-        if (!found) place(cart,null,false);
+        // Separate hiding Buy Now from positioning the single sharing action.
+        if (cart) place(cart,null,false);
+        for (const buy of buys) {
+          if (cart && buy.contains(cart)) continue;
+          place(buy,null,true);
+          const entry = wanted.get(buy);
+          if (entry && (cart || buy !== buys.values().next().value)) entry.hideOnly = true;
+        }
       }
       for (const [anchor,record] of active) {
         const next = wanted.get(anchor);
         if (next && next.host === record.host && next.replace === record.replace
-            && anchor.nextElementSibling === record.button) continue;
-        record.button.remove();
+            && next.hideOnly === record.hideOnly
+            && (record.hideOnly || (record.host ? anchor.nextElementSibling : anchor.previousElementSibling) === record.button)) continue;
+        record.button?.remove();
         anchor.removeAttribute('data-family-replaced');
         active.delete(anchor);
       }
-      for (const [anchor,{host,replace}] of wanted) {
+      for (const [anchor,{host,replace,hideOnly}] of wanted) {
         if (active.has(anchor)) continue;
+        if (hideOnly) {
+          anchor.setAttribute('data-family-replaced','');
+          active.set(anchor,{host,replace,hideOnly});
+          continue;
+        }
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'family-share';
@@ -98,7 +108,8 @@
           if (e.isTrusted && !excluded() && valid(id)) port.postMessage(id);
         });
         if (replace) anchor.setAttribute('data-family-replaced','');
-        anchor.after(button);
+        if (host) anchor.after(button);
+        else anchor.before(button);
         active.set(anchor,{host,replace,button});
       }
     }

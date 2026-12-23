@@ -21,16 +21,28 @@ section > div{min-width:0}.a-button{display:block}button{max-width:100%}
 <section data-component-type="s-search-result" data-asin="B000000004">
   <aside>Photo</aside><div><a href="/dp/B000000004">See options</a></div>
 </section>
+<div role="search"><input type="search" size="8"><button aria-label="Voice search">Mic</button><button aria-label="Camera search">Cam</button></div>
 <div id="dp">
+  <div id="bylineInfo_feature_div"><a>Visit the Example Store</a></div>
   <div id="title_feature_div"><div id="productTitle">Example product name for a narrow screen</div></div>
   <button aria-label="Share">Share</button><div id="protectionPlan_feature_div">Plan</div>
   <input type="hidden" id="ASIN" value="B000000002">
+  <div id="imageBlock_feature_div">Photos</div>
+  <div class="a-row" id="finance"><span>Pay over time at 0% APR</span></div>
+  <div class="a-cardui" id="plans"><h3>Protection Plans</h3><p>Options</p></div>
+  <div id="cost" class="a-price priceToPay">$10</div>
   <form id="buybox">
     <button id="add-to-cart-button" type="button" onclick="window.cart++">Add to cart</button>
     <div id="buyNow_feature_div"><span class="a-button">
       <input type="submit" id="buy-now-button" value="Buy Now">
       <span class="a-button-text">Buy Now</span></span></div>
   </form>
+  <ul id="seller"><li>Ships from Amazon</li><li>Sold by Example</li></ul>
+  <div id="topHighlights_feature_div">
+    <h3>Top highlights</h3><button>See more</button><img alt="Alexa">
+    <div hidden aria-hidden="true" class="a-expander-content" style="display:none">Size 10</div>
+  </div>
+  <div id="productDescription"><p>Sample description.</p></div>
 </div>
 <script>window.cart=0; window.orders=0; document.onsubmit=e=>{e.preventDefault();window.orders++}</script>
 """
@@ -68,6 +80,19 @@ with sync_playwright() as p:
         send = page.get_by_role('button',name='Send to Drew')
         ask = page.get_by_role('button',name='Ask Drew')
         assert send.count() == 2 and ask.count() == 1
+        assert ask.evaluate("el => el.nextElementSibling.id === 'add-to-cart-button'")
+        assert page.locator('#imageBlock_feature_div + #family-preview').inner_text() == 'Sample description.'
+        for sel in ('#finance','#plans','#seller','#bylineInfo_feature_div a','#topHighlights_feature_div button',
+                    '[alt=Alexa]', '[aria-label="Voice search"]', '[aria-label="Camera search"]'):
+            assert not page.locator(sel).is_visible(), sel
+        for sel in ('input[type=search]','#productDescription','#cost','.a-expander-content','#imageBlock_feature_div'):
+            assert page.locator(sel).is_visible(), sel
+        page.evaluate("""() => {
+          document.querySelector('#dp').insertAdjacentHTML('beforeend','<div class="a-cardui" id="extras"><h3>Customers also bought</h3></div>');
+          document.querySelector('#productDescription p').textContent = 'Changed description.';
+        }""")
+        page.wait_for_function("document.querySelector('#family-preview').textContent === 'Changed description.'")
+        assert not page.locator('#extras').is_visible()
         assert send.first.evaluate("""e => {
           const b = e.getBoundingClientRect();
           const title = document.querySelector('h2').getBoundingClientRect();
