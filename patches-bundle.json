@@ -1,6 +1,6 @@
 {
-  "version": "0.2.0",
-  "created_at": "2026-12-23T16:41:05",
-  "description": "Amazon Accessibility 0.2.0 for Amazon Shopping US. Large text layout, Ask Drew, Simple browsing, Hide sponsored listings and optional Disable AI. Experimental build.",
-  "download_url": "https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-0.2.0.mpp"
+  "version": "0.3.0",
+  "created_at": "2026-12-23T17:11:26",
+  "description": "Amazon Accessibility 0.3.0. Show a short description below the photos, place Ask Drew before Add to cart, expand highlights and simplify shopping controls. Experimental US layout.",
+  "download_url": "https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-0.3.0.mpp"
 }
