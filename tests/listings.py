@@ -84,11 +84,10 @@ with sync_playwright() as p:
           card.dataset.asin = 'B000000003';
           card.querySelector('form').innerHTML='<button>Add to Cart</button>';
         }""")
-        page.wait_for_function("document.querySelector('form .family-share') !== null")
-        send.first.click()
+        page.locator('section[data-asin="B000000003"] form .family-share').click()
         ask.click()
         page.wait_for_function('ids.length >= 5')
-        assert page.evaluate('ids') == ['B000000001','B000000004','B000000002','B000000003','B000000005']
+        assert page.evaluate('ids') == ['B000000001','B000000004','B000000002','B000000003','B000000005'], page.evaluate('ids')
         assert page.evaluate('[window.orders,window.cart]') == [0,1]
         assert page.locator('.family-share').count() == 3
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
