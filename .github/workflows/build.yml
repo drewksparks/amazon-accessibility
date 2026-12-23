@@ -1,0 +1,29 @@
+name: Amazon patch bundle
+on: [workflow_dispatch, push]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          python3 generate.py
+          git diff --exit-code
+          node tests/share.mjs
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+          python3 tests/listings.py
+      - run: bash gradlew clean :patches:buildAndroid
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amazon-accessibility
+          path: patches/build/libs/*.mpp
+          if-no-files-found: error
