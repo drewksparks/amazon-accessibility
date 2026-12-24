@@ -5,7 +5,11 @@ Experimental Amazon Shopping patches for Morphe. Derived from
 by semicoloncolonel under GPL-3.0. See LICENSE and NOTICE. December 23-24, 2026 changes
 extract Amazon, trim the shared filters and build files, and add the patches below.
 
-**Source changes since 0.5.0 are unreleased.** The Morphe feed continues to serve the existing 0.5.0 bundle. CI builds are test artifacts.
+**Current release [0.6.0](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-0.6.0.mpp)** · [Morphe source](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-bundle.json)
+
+Refresh the source in Morphe, confirm version **0.6.0**, then patch the compatible Amazon Shopping app and install the result. Refreshing the source alone leaves the installed app unchanged. Use the same local signing key for an update.
+
+Bundle SHA-256 is `62d13398b4524f497ce3bcc5b79b87f91570dd7640b83793d913a39a30ee2ba4`. [Build and verification](https://github.com/drewksparks/amazon-accessibility/actions/runs/51630910745)
 
 ## Sharing one item
 
@@ -58,6 +62,6 @@ CI also runs a synthetic Android 15 WebView with 200% text zoom and font scale 2
 
 ### Recovery
 
-For a layout problem, change one display setting and reopen the page. For a broken shopping flow, stop using the test build. Keep the previous working installation package and its signing key private. The [Morphe feed](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-bundle.json) currently points to [0.5.0](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/845f49c1a56c45bcb7b7cae1324235d9eee9e80a/patches-0.5.0.mpp), which predates the new safeguards. Its SHA-256 is `4d147fba5078694451b2f7b28b19f2380faad0f9f8a213aaa0f7187c8982eb5b`.
+For a layout problem, change one display setting and reopen the page. For a broken shopping flow, stop using the affected build. Keep the previous working installation package and its signing key private. The previous bundle is [0.5.0](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/845f49c1a56c45bcb7b7cae1324235d9eee9e80a/patches-0.5.0.mpp), which predates the new safeguards. Its SHA-256 is `4d147fba5078694451b2f7b28b19f2380faad0f9f8a213aaa0f7187c8982eb5b`.
 
 To rebuild the previous setup, use the same compatible Amazon version, prior bundle and local app signing key. Only install in place if Android accepts it. A different signature or downgrade can block installation. Uninstalling can erase local settings and sign-in data. Recheck the recipient and draft before handing the phone back.
