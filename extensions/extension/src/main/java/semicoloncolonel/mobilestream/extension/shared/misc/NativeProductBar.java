@@ -16,16 +16,17 @@ import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 
 /** The app can swap the navigation tabs for a native button outside the document. */
-final class NativeProductBar implements ViewTreeObserver.OnGlobalLayoutListener,
+final class NativeProductBar implements ViewTreeObserver.OnPreDrawListener,
         View.OnAttachStateChangeListener, Runnable {
     private static final WeakHashMap<WebView, WeakReference<NativeProductBar>> BARS = new WeakHashMap<>();
     private final WebView web;
-    private final WebMessagePort port;
+    private WebMessagePort port;
     private final String path;
     private View original;
     private int accessibility;
     private Button send;
     private boolean pending;
+    private long nextCheck;
 
     private static String productPath(WebView web) {
         if (FamilyShopping.origin(web) == null) return null;
@@ -33,18 +34,21 @@ final class NativeProductBar implements ViewTreeObserver.OnGlobalLayoutListener,
         return path != null && path.matches(".*/(?:dp|gp/product|gp/aw/d)/[A-Z0-9]{10}(?:/.*)?") ? path : null;
     }
 
-    static void checkPage(WebView web) {
-        WeakReference<NativeProductBar> ref = BARS.get(web);
-        NativeProductBar old = ref == null ? null : ref.get();
-        if (old != null && !old.path.equals(productPath(web))) old.stop();
-    }
-
     static void watch(WebView web, WebMessagePort port) {
         String path = productPath(web);
-        if (path == null) return;
         WeakReference<NativeProductBar> ref = BARS.get(web);
         NativeProductBar old = ref == null ? null : ref.get();
+        // Guard the button during connection retries. A duplicate page
+        // callback must not discard an already working message channel.
+        if (old != null && old.path.equals(path)) {
+            if (port != null) {
+                old.port = port;
+                if (web.isAttachedToWindow()) old.onPreDraw();
+            }
+            return;
+        }
         if (old != null) old.stop();
+        if (path == null) return;
         NativeProductBar bar = new NativeProductBar(web, port, path);
         BARS.put(web, new WeakReference<>(bar));
         web.addOnAttachStateChangeListener(bar);
@@ -58,13 +62,13 @@ final class NativeProductBar implements ViewTreeObserver.OnGlobalLayoutListener,
     }
 
     @Override public void onViewAttachedToWindow(View v) {
-        web.getViewTreeObserver().addOnGlobalLayoutListener(this);
-        onGlobalLayout();
+        web.getViewTreeObserver().addOnPreDrawListener(this);
+        onPreDraw();
     }
 
     @Override public void onViewDetachedFromWindow(View v) {
         ViewTreeObserver observer = web.getViewTreeObserver();
-        if (observer.isAlive()) observer.removeOnGlobalLayoutListener(this);
+        if (observer.isAlive()) observer.removeOnPreDrawListener(this);
         web.removeCallbacks(this);
         pending = false;
         restore();
@@ -76,27 +80,34 @@ final class NativeProductBar implements ViewTreeObserver.OnGlobalLayoutListener,
         onViewDetachedFromWindow(web);
     }
 
-    @Override public void onGlobalLayout() {
-        if (!pending) pending = web.post(this);
+    @Override public boolean onPreDraw() {
+        // A label change or slide animation can skip layout entirely. Coalesce
+        // redraws while scrolling, with one last check after the last frame.
+        if (!pending) pending = web.postDelayed(this, Math.max(0L, nextCheck - android.os.SystemClock.uptimeMillis()));
+        return true;
     }
 
-    // Require a single, wide, explicitly labelled action in the bottom
-    // navigation area. Do not search the WebView, lists of products or dialogs.
+    private static boolean addToCart(View v) {
+        CharSequence label = v instanceof TextView ? ((TextView) v).getText() : null;
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            if (group.getChildCount() == 1 && group.getChildAt(0) instanceof TextView)
+                label = ((TextView) group.getChildAt(0)).getText();
+        }
+        if (label == null || label.length() == 0) label = v.getContentDescription();
+        return label != null && "Add to cart".equalsIgnoreCase(label.toString().trim());
+    }
+
+    // Require a wide, explicitly labelled action in the bottom navigation area.
     private View find(View v, Rect bounds, Rect box) {
-        if (v instanceof WebView || v == send || v.getVisibility() != View.VISIBLE
+        if (v instanceof WebView || v instanceof android.widget.AbsListView || v instanceof android.widget.ScrollView
+                || v.getClass().getSimpleName().equals("RecyclerView") || v == send || v.getVisibility() != View.VISIBLE
                 || v.getAlpha() == 0 || v.getWidth() < bounds.width() * 3 / 4
                 || !v.getGlobalVisibleRect(box) || box.bottom < bounds.bottom - bounds.height() / 5) return null;
         if (v.isClickable() && (v.isEnabled() || v == original)
                 && box.top >= bounds.bottom - bounds.height() / 4
                 && box.width() >= bounds.width() * 3 / 4 && box.height() >= v.getHeight() - 1) {
-            CharSequence label = v.getContentDescription();
-            if (label == null && v instanceof TextView) label = ((TextView) v).getText();
-            if (label == null && v instanceof ViewGroup) {
-                ViewGroup group = (ViewGroup) v;
-                if (group.getChildCount() == 1 && group.getChildAt(0) instanceof TextView)
-                    label = ((TextView) group.getChildAt(0)).getText();
-            }
-            if (label != null && "Add to cart".equalsIgnoreCase(label.toString().trim())) return v;
+            if (addToCart(v)) return v;
         }
         if (v instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) v;
@@ -110,6 +121,7 @@ final class NativeProductBar implements ViewTreeObserver.OnGlobalLayoutListener,
 
     @Override public void run() {
         pending = false;
+        nextCheck = android.os.SystemClock.uptimeMillis() + 100L;
         if (!path.equals(productPath(web))) {
             stop();
             return;
@@ -131,18 +143,21 @@ final class NativeProductBar implements ViewTreeObserver.OnGlobalLayoutListener,
             send.setBackgroundColor(0xff08365a);
             send.setPadding(4, 0, 4, 0);
             send.setOnClickListener(v -> {
-                if (!web.isShown() || original == null || !original.isShown()
+                if (port == null || !web.isShown() || original == null || !original.isShown() || !addToCart(original)
                         || !path.equals(productPath(web))) return;
                 try {
                     port.postMessage(new WebMessage("tap-product"));
                 } catch (IllegalStateException closed) {
-                    stop();
+                    port = null;
+                    send.setEnabled(false);
+                    android.widget.Toast.makeText(web.getContext(), "Go back and reopen to share", android.widget.Toast.LENGTH_LONG).show();
                 }
             });
         }
         // Leave Amazon's listener intact. Restore its control if recycled,
         // hidden, detached or navigated away from.
         if (action.isEnabled()) action.setEnabled(false);
+        if (send.isEnabled() != (port != null)) send.setEnabled(port != null);
         action.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         String label = "Send to " + FamilyShopping.displayName(FamilyShopping.preferences(web.getContext()));
         if (!label.contentEquals(send.getText())) send.setText(label);

@@ -286,9 +286,10 @@ public final class FamilyShopping {
     private static long nextPort;
 
     public static void share(WebView view) {
-        NativeProductBar.checkPage(view);
+        if (view == null || android.os.Build.VERSION.SDK_INT < 23) return;
+        NativeProductBar.watch(view, null);
         Uri site = origin(view);
-        if (site == null || android.os.Build.VERSION.SDK_INT < 23) return;
+        if (site == null) return;
         Object attempt = new Object();
         CONNECTIONS.put(view, attempt);
         view.evaluateJavascript(ShoppingOptions.configure(preferences(view.getContext()), Scripts.SHARE), null);

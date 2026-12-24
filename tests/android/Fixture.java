@@ -45,6 +45,9 @@ public final class Fixture extends Activity {
         });
         String base = "https://www.amazon.com/dp/B000000001";
         web.loadDataWithBaseURL(base, "<!DOCTYPE html><meta name=viewport content='width=device-width,initial-scale=1'>"
+                // Drop the first channel before the page receives it. The native retry must recover unaided.
+                + "<script>window.dropped=false;addEventListener('message',e=>{if(!dropped&&e.data.startsWith('family-port-'))"
+                + "{window.dropped=true;e.stopImmediatePropagation();e.ports[0].close()}} ,true)</script>"
                 + "<div id=dp><h1 id=productTitle>Sample</h1>"
                 + "<div id=variation_size><label>Size:</label><span class=selection>2 Pack</span></div>"
                 + "<span class='a-price priceToPay'>$<span class=a-price-whole>15<span class=a-price-decimal style='display:none'>.</span></span>"

@@ -2,7 +2,7 @@
   if (!['https://www.amazon.com','https://amazon.com'].includes(location.origin)
       || window.familyShareInstalled || window.familySharePending) return false;
   const result = '[data-component-type="s-search-result"],.s-result-item[data-asin]';
-  const card = ':is('+result+',.a-carousel-card,.a-carousel > li,li[data-asin],[data-cy="product-card"],[data-component-type="s-product-card"],[data-testid="product-card"])';
+  const card = ':is('+result+',.a-carousel-card,.a-carousel > li,li[data-asin],article[data-asin],[data-index][data-asin],[data-cy="product-card"],[data-component-type="s-product-card"],[data-testid="product-card"])';
   const productLinks = 'a[href*="/dp/"],a[href*="/gp/product/"],a[href*="/gp/aw/d/"]';
   const headings = '[data-cy="title-recipe"] h2,h2,[data-product-title],.s-title,[data-cy="title-recipe"],[role=heading]';
   const off = new Set((window.document?.documentElement.getAttribute('data-family-off') || '').split(' '));
@@ -121,8 +121,9 @@
         const whole = text(el.querySelector('.a-price-whole')).replace(/\.$/,'');
         const cents = text(el.querySelector('.a-price-fraction'));
         const split = /^\d+(?:,\d{3})*$/.test(whole) && /^\d{2}$/.test(cents);
+        // A partially updated fraction must never become more dollars.
         const value = split ? '$'+whole+'.'+cents :
-          text(el.querySelector('.a-offscreen')) || (whole || cents ? '' : text(el));
+          text(el.querySelector('.a-offscreen')) || (el.querySelector('.a-price-fraction') ? '' : text(el));
         const match = value.match(/^\$\s*\d+(?:,\d{3})*(?:\.\d{1,2})?$/);
         if (match) prices.add(match[0].replace(/\s/g,''));
       }
@@ -137,7 +138,8 @@
       ? '#quantity,#buybox [name="quantity"],#quantity_feature_div .a-dropdown-prompt'
       : '.sc-quantity-textfield,select[name="quantity"],input[name="quantity"],[data-testid="quantity"],' +
         '.sc-quantity-label + span,.sc-quantity-stepper [data-a-selector="value"],.sc-quantity-dropdown .a-dropdown-prompt';
-    const controls = [...root.querySelectorAll(selectors)].filter(product ? current : visible);
+    const controls = [...root.querySelectorAll(selectors)].filter(el=>product ? current(el) :
+      visible(el) && (kind !== 'listing' || el.closest(card) === root));
     const values = new Set(controls.map(el=>clean(el.value ?? text(el)).replace(/^(?:qty|quantity)\s*:?\s*/i,'')));
     if (!values.size && root.dataset?.quantity) values.add(clean(root.dataset.quantity));
     if (!values.size) return kind === 'listing' ? '1' : '';
@@ -627,7 +629,7 @@
         anchor ||= listingAnchor(host);
         summarize(host,anchor);
       }
-      else host.querySelector('.family-options')?.remove();
+      else own(host,'.family-options')?.remove();
       if (old && (old.anchor !== anchor || old.replace !== replace)) {
         release(old.anchor);
         old.button.remove();

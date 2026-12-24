@@ -17,7 +17,7 @@
     :is(${card},#dp,#dp-container,#buybox,[data-family-cart]) .a-price:not(.a-text-price)
       :is(.a-price-fraction,.a-price-symbol) {font-size:max(18px,.85rem)!important;top:auto!important}
     /* Once cents sit on the baseline, the usually hidden separator is essential. */
-    .a-price .a-price-decimal, .a-price [data-family-decimal] {
+    .a-price:has(.a-price-fraction) .a-price-decimal, .a-price [data-family-decimal] {
       display:inline!important;position:static!important;visibility:visible!important;
       opacity:1!important;font:inherit!important;color:inherit!important;
     }
@@ -169,7 +169,7 @@
     let next = whole?.nextSibling;
     while (next && (next === dot || (next.nodeType === 3 && !next.data.trim()))) next = next.nextSibling;
     if (!whole || !cents || next !== cents || !/^\d+(?:,\d{3})*$/.test(whole.textContent.trim()) ||
-        !/^\d{2}$/.test(cents.textContent.trim()) || price.querySelector('.a-price-decimal')) {
+        !/^\d{1,2}$/.test(cents.textContent.trim()) || price.querySelector('.a-price-decimal')) {
       dot?.remove();
     } else if (!dot) {
       const separator = document.createElement('span');

@@ -59,7 +59,7 @@ public final class Check extends Instrumentation {
             app = (Fixture) startActivitySync(new Intent(getTargetContext(), Fixture.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             if (app.getResources().getConfiguration().fontScale < 1.99f) throw new AssertionError("Font scale");
-            String ready = "document.querySelector('.family-share')?.textContent==='Send to Drew'"
+            String ready = "window.dropped && document.querySelector('.family-share')?.textContent==='Send to Drew'"
                     + " && document.querySelector('#buy-now-button').disabled"
                     + " && document.querySelector('#add-to-cart-button').disabled"
                     + " && document.querySelector('.priceToPay').innerText==='$15.09'"
@@ -84,7 +84,12 @@ public final class Check extends Instrumentation {
             runOnMainSync(app::showBar);
             for (int i = 0; i < 50 && app.bar.isEnabled(); i++) SystemClock.sleep(100);
             if (app.bar.isEnabled()) throw new AssertionError("Native cart still enabled");
-            activate(ui, "Send to Drew");
+            runOnMainSync(() -> {
+                android.view.ViewGroup content = app.findViewById(android.R.id.content);
+                android.view.View top = content.getChildAt(content.getChildCount() - 1);
+                if (top instanceof android.widget.Button && "Send to Drew".contentEquals(((android.widget.Button) top).getText()))
+                    top.performClick();
+            });
             for (int i = 0; i < 50 && app.count == 1; i++) SystemClock.sleep(200);
             if (app.cart || app.count != 2 || !expected.replace("Quantity: 1", "Quantity: 2").equals(app.draft))
                 throw new AssertionError("Native bar draft " + app.draft);

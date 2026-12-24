@@ -67,7 +67,10 @@ with sync_playwright() as p:
     assert send.count() == 4 and not page.locator('a .family-share').count()
     assert not page.get_by_text('Add to cart', exact=True).is_visible()
     assert page.locator('article .a-price,li .a-price').all_inner_texts() == ['$12.09']*3
-    assert page.locator('#prices .a-price').all_inner_texts() == ['$12.09', '$120', '$12.09', '$1209']
+    assert page.locator('#prices .a-price').all_inner_texts() == ['$12.09', '$12.0', '$12.09', '$1209']
+    partial = page.locator('#prices .a-price').nth(1)
+    partial.locator('.a-price-fraction').evaluate("el=>el.firstChild.data='05'")
+    assert partial.inner_text() == '$12.05'
     assert page.locator('.a-price-decimal').evaluate('el=>getComputedStyle(el).opacity==="1" && el.offsetWidth>0')
     for width in (260, 280, 320, 344, 412):
         page.set_viewport_size(dict(width=width, height=670))
@@ -88,6 +91,9 @@ with sync_playwright() as p:
     assert page.locator('li .a-price').first.inner_text() == '$14.00'
     assert send.count() == 5
     assert draft(send.nth(2))['price'] == '$14.00'
+    page.locator('body').evaluate("""el=>el.insertAdjacentHTML('beforeend',
+      '<div data-index="5" data-asin="B000000011"><h2>More results</h2><span class="a-price">$<span class="a-price-whole">18</span></span></div>')""")
+    assert draft(send.nth(5))['price'] == '$18'
     print('Visible decimal, literal prices, alternate cards, late links and carousel drafts passed')
 
     load('/dp/B000000009', f"""<div id="dp"><h1 id="productTitle">Sample</h1>
