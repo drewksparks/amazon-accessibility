@@ -148,4 +148,26 @@ with sync_playwright() as p:
     assert cards.nth(1).bounding_box()['y'] > cards.first.bounding_box()['y']
     assert not cards.last.is_visible()
     print('Dynamic split, full share text, link behavior and fallback passed')
+    # A late grid insert mixes an already vertical card with split columns.
+    grid = f"""
+      <div id="insert" style="display:grid;grid-template-columns:1fr 1fr">
+        {direct}
+        <div data-component-type="s-search-result">{nested}</div>
+      </div>"""
+    page.locator('body').evaluate("(el,html)=>el.insertAdjacentHTML('beforeend',html)", grid)
+    rows = page.locator('#insert > div')
+    rows.last.locator('[data-family-stack]').wait_for()
+    for width in (260, 280, 320, 344, 412):
+        page.set_viewport_size(dict(width=width, height=800))
+        first, second = rows.all()
+        assert second.bounding_box()['y'] >= first.bounding_box()['y'] + first.bounding_box()['height']
+        for row in (first, second):
+            photo = row.locator('img').bounding_box()
+            name = row.locator('h2').bounding_box()
+            assert photo['y'] + photo['height'] <= name['y']
+            assert name['width'] >= 0.9 * page.locator('#insert').bounding_box()['width']
+            assert row.locator('h2').text_content() == title
+        assert second.locator('.a-price').inner_text() == '$12.50'
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    print('Mixed cards in a two-column insert passed')
     browser.close()

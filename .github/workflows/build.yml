@@ -1,5 +1,9 @@
 name: Amazon patch bundle
-on: [workflow_dispatch, push]
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
   packages: read
@@ -16,6 +20,9 @@ jobs:
           python3 generate.py
           git diff --exit-code
           node tests/share.mjs
+          out=$(mktemp -d)
+          javac -d "$out" $(find extensions -name ShoppingText.java) tests/ShoppingTextTest.java
+          java -cp "$out" semicoloncolonel.mobilestream.extension.shared.misc.ShoppingTextTest
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium
           python3 tests/listings.py
