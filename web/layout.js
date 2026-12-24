@@ -16,6 +16,12 @@
     }
     :is(${card},#dp,#dp-container,#buybox,[data-family-cart]) .a-price:not(.a-text-price)
       :is(.a-price-fraction,.a-price-symbol) {font-size:max(18px,.85rem)!important;top:auto!important}
+    /* Once cents sit on the baseline, the usually hidden separator is essential. */
+    .a-price .a-price-decimal, .a-price [data-family-decimal] {
+      display:inline!important;position:static!important;visibility:visible!important;
+      opacity:1!important;font:inherit!important;color:inherit!important;
+    }
+    .a-price .a-price-fraction {vertical-align:baseline!important;top:auto!important}
     :is(#availability,#availabilityInsideBuyBox_feature_div,#deliveryBlockMessage,
       #mir-layout-DELIVERY_BLOCK-slot-PRIMARY_DELIVERY_MESSAGE_LARGE,
       .sc-product-availability,.sc-product-delivery-promise,
@@ -154,6 +160,27 @@
     }`;
   (document.head || document.documentElement).append(style);
 
+  // Some cards omit the separator altogether. Only join explicit adjacent
+  // dollar and cent fields. Preserve Amazon's accessible price and literal dots.
+  function decimal(price) {
+    const whole = price.querySelector('.a-price-whole');
+    const cents = price.querySelector('.a-price-fraction');
+    const dot = price.querySelector('[data-family-decimal]');
+    let next = whole?.nextSibling;
+    while (next && (next === dot || (next.nodeType === 3 && !next.data.trim()))) next = next.nextSibling;
+    if (!whole || !cents || next !== cents || !/^\d+(?:,\d{3})*$/.test(whole.textContent.trim()) ||
+        !/^\d{2}$/.test(cents.textContent.trim()) || price.querySelector('.a-price-decimal')) {
+      dot?.remove();
+    } else if (!dot) {
+      const separator = document.createElement('span');
+      separator.setAttribute('data-family-decimal','');
+      separator.setAttribute('aria-hidden','true');
+      separator.textContent = '.';
+      cents.before(separator);
+    }
+  }
+  document.querySelectorAll('.a-price').forEach(decimal);
+
   // Amazon changes the grid wrappers between searches. Locate the actual
   // split without copying, moving or replacing any interactive nodes.
   const narrow = matchMedia('(max-width: 600px)');
@@ -191,21 +218,29 @@
   all();
   narrow.addEventListener('change',all);
   new MutationObserver(records => {
-    if (!narrow.matches) return;
     const dirty = new Set();
+    const prices = new Set();
     for (const record of records) {
+      const target = record.target.nodeType === 3 ? record.target.parentElement : record.target;
+      if (!target) continue;
+      const price = target.closest('.a-price');
+      if (price) prices.add(price);
+      if (record.type === 'characterData') continue;
       if (record.type === 'attributes' && record.attributeName === 'class' &&
           !record.target.matches(card + ',img,[data-family-part],[data-family-stack]')) continue;
       const host = record.target.closest(card);
       if (host) dirty.add(host);
       for (const node of record.addedNodes) {
         if (node.nodeType !== 1) continue;
+        if (node.matches('.a-price')) prices.add(node);
+        node.querySelectorAll('.a-price').forEach(el=>prices.add(el));
         if (node.matches(card)) dirty.add(node);
         node.querySelectorAll(card).forEach(result=>dirty.add(result));
       }
     }
-    dirty.forEach(stack);
-  }).observe(document.documentElement,{subtree:true,childList:true,attributes:true,
+    prices.forEach(decimal);
+    if (narrow.matches) dirty.forEach(stack);
+  }).observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,
     attributeFilter:['data-component-type','data-asin','data-cy','hidden','aria-hidden','class']});
 
   // A product can open in another native screen or leave this page cached.

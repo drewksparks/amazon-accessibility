@@ -55,8 +55,9 @@ with sync_playwright() as p:
       const channel = new MessageChannel();
       window.received = [];
       window.nativePort = channel.port1;
-      nativePort.onmessage = e => received.push(JSON.parse(e.data));
-      dispatchEvent(new MessageEvent('message',{data:'family-port-v1',ports:[channel.port2]}));
+      nativePort.onmessage = e => e.data !== "ready" && received.push(JSON.parse(e.data));
+      window.familySharePending('family-port-1');
+      dispatchEvent(new MessageEvent('message',{data:'family-port-1',ports:[channel.port2]}));
       nativePort.postMessage('Example');
     }""")
     result = page.locator('article')

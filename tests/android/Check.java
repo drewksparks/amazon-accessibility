@@ -61,6 +61,8 @@ public final class Check extends Instrumentation {
             if (app.getResources().getConfiguration().fontScale < 1.99f) throw new AssertionError("Font scale");
             String ready = "document.querySelector('.family-share')?.textContent==='Send to Drew'"
                     + " && document.querySelector('#buy-now-button').disabled"
+                    + " && document.querySelector('#add-to-cart-button').disabled"
+                    + " && document.querySelector('.priceToPay').innerText==='$15.09'"
                     + " && document.documentElement.scrollWidth<=innerWidth";
             expect(ready);
             js("history.pushState(null,'','#detail')");
@@ -75,9 +77,21 @@ public final class Check extends Instrumentation {
             js("document.querySelector('.family-share').scrollIntoView({block:'center'})");
             activate(ui, "Send to Drew");
             for (int i = 0; i < 50 && app.count == 0; i++) SystemClock.sleep(200);
-            String expected = "Drew, what do you think of this?\n\nSample\n$15\nSize: 2 Pack\nQuantity: 1"
-                    + "\nView on Amazon\nhttps://www.amazon.com/dp/B000000001";
+            String expected = "Sample\n$15.09\nSize: 2 Pack\nQuantity: 1"
+                    + "\nhttps://www.amazon.com/dp/B000000001";
             if (app.count != 1 || !expected.equals(app.draft)) throw new AssertionError("Draft " + app.draft);
+            js("document.querySelector('#quantity').value='2';scrollTo(0,document.body.scrollHeight)");
+            runOnMainSync(app::showBar);
+            for (int i = 0; i < 50 && app.bar.isEnabled(); i++) SystemClock.sleep(100);
+            if (app.bar.isEnabled()) throw new AssertionError("Native cart still enabled");
+            activate(ui, "Send to Drew");
+            for (int i = 0; i < 50 && app.count == 1; i++) SystemClock.sleep(200);
+            if (app.cart || app.count != 2 || !expected.replace("Quantity: 1", "Quantity: 2").equals(app.draft))
+                throw new AssertionError("Native bar draft " + app.draft);
+            runOnMainSync(() -> app.bar.setText("Keep shopping"));
+            for (int i = 0; i < 50 && !app.bar.isEnabled(); i++) SystemClock.sleep(100);
+            if (!app.bar.isEnabled()) throw new AssertionError("Reused bar was not restored");
+            runOnMainSync(() -> app.bar.setVisibility(android.view.View.GONE));
             // A local settings change should neither open a draft nor alter the recipient or guard.
             js("document.body.innerHTML='<div id=sc-active-cart></div>'");
             expect("document.querySelector('[data-family-kind=options]')?.textContent==='Shopping settings'");
@@ -88,7 +102,7 @@ public final class Check extends Instrumentation {
             android.content.SharedPreferences prefs = app.getSharedPreferences("family-shopping", 0);
             for (int i = 0; i < 50 && prefs.getBoolean("option.simple", true); i++) SystemClock.sleep(200);
             if (prefs.getBoolean("option.simple", true) || !prefs.getBoolean("option.guard", false)
-                    || !"fixture".equals(prefs.getString("recipient", "")) || app.count != 1)
+                    || !"fixture".equals(prefs.getString("recipient", "")) || app.count != 2)
                 throw new AssertionError("Shopping settings were not saved independently");
             result.putString("result", "WEBVIEW_PASSED");
             finish(Activity.RESULT_OK, result);

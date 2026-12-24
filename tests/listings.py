@@ -65,11 +65,13 @@ with sync_playwright() as p:
           window.messages = [];
           window.nativePort = channel.port1;
           nativePort.onmessage = e => {
+            if (e.data==='ready') return;
             const data = e.data.startsWith('{') ? JSON.parse(e.data) : e.data;
             messages.push(data);
             if (data.items) ids.push(data.items[0].id);
           };
-          dispatchEvent(new MessageEvent('message',{data:'family-port-v1',ports:[channel.port2]}));
+          window.familySharePending('family-port-1');
+          dispatchEvent(new MessageEvent('message',{data:'family-port-1',ports:[channel.port2]}));
         }""")
 
     for width in (280, 320, 344, 412):
@@ -113,7 +115,8 @@ with sync_playwright() as p:
         send.first.dblclick()
         send.last.click()
         ask.dblclick()
-        page.locator('#add-to-cart-button').click()
+        assert not page.locator('#add-to-cart-button').is_visible()
+        page.locator('#add-to-cart-button').evaluate('el=>el.click()')
         page.evaluate("""() => {
           document.querySelector('#ASIN').value='B000000005';
           document.querySelector('#quantity').innerHTML='<option>1</option>';
@@ -132,7 +135,7 @@ with sync_playwright() as p:
         assert page.evaluate('messages[2].items[0]') == dict(id='B000000002',name='Example product name for a narrow screen',price='$10',qty='3',options='Color: Red')
         pack = page.evaluate('messages[4].items[0]')
         assert pack['options'] == 'Color: Red, Number of Items: 2' and pack['qty'] == '1', pack
-        assert page.evaluate('[window.orders,window.cart]') == [0,1]
+        assert page.evaluate('[window.orders,window.cart]') == [0,0]
         assert page.locator('.family-share').count() == 3
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         print(width, 'px passed')
@@ -262,5 +265,5 @@ with sync_playwright() as p:
 # Keep a single test command for existing builds and pull requests.
 if __name__ == '__main__':
     import runpy
-    for suite in ('cards', 'details', 'browse', 'ads', 'reliability', 'comfort'):
+    for suite in ('cards', 'details', 'browse', 'ads', 'reliability', 'comfort', 'sharing'):
         runpy.run_path(str(Path(__file__).with_name(suite + '.py')), run_name='__main__')
