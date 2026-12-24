@@ -33,23 +33,23 @@ public final class Check extends Instrumentation {
                 " state=" + js("[location.hash,innerWidth,innerHeight,document.documentElement.scrollWidth,document.querySelector('.family-share')?.textContent]"));
     }
 
-    private boolean clickSend(AccessibilityNodeInfo node) {
+    private boolean click(AccessibilityNodeInfo node, String target) {
         if (node == null) return false;
         String label = node.getText() + " " + node.getContentDescription();
-        if (label.contains("Send to Drew") && node.isEnabled() && node.isClickable() &&
+        if (label.toLowerCase(java.util.Locale.ROOT).contains(target) && node.isEnabled() && node.isClickable() &&
                 node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
         for (int i = 0; i < node.getChildCount(); i++) {
-            if (clickSend(node.getChild(i))) return true;
+            if (click(node.getChild(i), target)) return true;
         }
         return false;
     }
 
-    private void activateSend(UiAutomation ui) {
+    private void activate(UiAutomation ui, String label) {
         for (int i = 0; i < 50; i++) {
-            if (clickSend(ui.getRootInActiveWindow())) return;
+            if (click(ui.getRootInActiveWindow(), label.toLowerCase(java.util.Locale.ROOT))) return;
             SystemClock.sleep(200);
         }
-        throw new AssertionError("No accessible Send to Drew action");
+        throw new AssertionError("No accessible action for " + label);
     }
 
     @Override public void onStart() {
@@ -73,11 +73,23 @@ public final class Check extends Instrumentation {
             ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
             expect("innerHeight>innerWidth && " + ready);
             js("document.querySelector('.family-share').scrollIntoView({block:'center'})");
-            activateSend(ui);
+            activate(ui, "Send to Drew");
             for (int i = 0; i < 50 && app.count == 0; i++) SystemClock.sleep(200);
             String expected = "Drew, what do you think of this?\n\nSample\n$15\nSize: 2 Pack\nQuantity: 1"
                     + "\nView on Amazon\nhttps://www.amazon.com/dp/B000000001";
             if (app.count != 1 || !expected.equals(app.draft)) throw new AssertionError("Draft " + app.draft);
+            // A local settings change should neither open a draft nor alter the recipient or guard.
+            js("document.body.innerHTML='<div id=sc-active-cart></div>'");
+            expect("document.querySelector('[data-family-kind=options]')?.textContent==='Shopping settings'");
+            js("document.querySelector('[data-family-kind=options]').scrollIntoView({block:'center'})");
+            activate(ui, "Shopping settings");
+            activate(ui, "Simplified shopping");
+            activate(ui, "Save");
+            android.content.SharedPreferences prefs = app.getSharedPreferences("family-shopping", 0);
+            for (int i = 0; i < 50 && prefs.getBoolean("option.simple", true); i++) SystemClock.sleep(200);
+            if (prefs.getBoolean("option.simple", true) || !prefs.getBoolean("option.guard", false)
+                    || !"fixture".equals(prefs.getString("recipient", "")) || app.count != 1)
+                throw new AssertionError("Shopping settings were not saved independently");
             result.putString("result", "WEBVIEW_PASSED");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable problem) {

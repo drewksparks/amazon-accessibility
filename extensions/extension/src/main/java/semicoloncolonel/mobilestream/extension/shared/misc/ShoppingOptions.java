@@ -57,6 +57,9 @@ final class ShoppingOptions {
         Button edit = new Button(activity);
         edit.setText("Change recipient");
         edit.setAllCaps(false);
+        edit.setMinHeight(Math.round(52 * density));
+        // Keep the unsaved shopping choices in place behind the recipient dialog.
+        edit.setOnClickListener(button -> recipient.run());
         fields.addView(edit);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(fields);
@@ -64,23 +67,28 @@ final class ShoppingOptions {
                 .setTitle("Shopping settings")
                 .setView(scroll)
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (settings, which) -> {
-                    boolean[] selected = new boolean[boxes.length];
-                    for (int i = 0; i < boxes.length; i++) selected[i] = boxes[i].isChecked();
-                    if (enabled(prefs, "guard") && !selected[KEYS.length - 1]) {
-                        new AlertDialog.Builder(activity)
-                                .setTitle("Show purchase buttons?")
-                                .setMessage("Buy Now and checkout will be available on new pages. These can start a purchase.")
-                                .setNegativeButton("Cancel", null)
-                                .setPositiveButton("Show buttons", (warning, ok) -> save(activity, prefs, selected))
-                                .show();
-                    } else {
-                        save(activity, prefs, selected);
-                    }
-                }).show();
-        edit.setOnClickListener(button -> {
-            dialog.dismiss();
-            recipient.run();
+                .setPositiveButton("Save", null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            boolean[] selected = new boolean[boxes.length];
+            boolean removingGuard = false;
+            for (int i = 0; i < boxes.length; i++) {
+                selected[i] = boxes[i].isChecked();
+                if ("guard".equals(KEYS[i]) && !selected[i]) removingGuard = enabled(prefs, "guard");
+            }
+            Runnable apply = () -> {
+                save(activity, prefs, selected);
+                dialog.dismiss();
+            };
+            if (removingGuard) {
+                new AlertDialog.Builder(activity)
+                        .setTitle("Show purchase buttons?")
+                        .setMessage("Buy Now and checkout will be available on new pages. These can start a purchase.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Show buttons", (warning, ok) -> apply.run())
+                        .show();
+            } else {
+                apply.run();
+            }
         });
     }
 

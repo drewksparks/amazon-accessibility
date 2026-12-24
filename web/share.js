@@ -162,12 +162,12 @@
   }
 
   // Use explicit page fields only. Leave the original full title and link untouched.
-  function summarize(host) {
+  function summarize(host,actionAnchor) {
     const heading = first(host,['[data-cy="title-recipe"] h2','h2','[data-product-title]']);
     const anchor = heading?.closest('a,button,[role=button]') || heading;
     let note = [...host.querySelectorAll('.family-options')].find(el=>el.closest(card) === host);
     const values = explicitOptions(host);
-    if (!anchor || anchor.closest(card) !== host || anchor === host || !visible(anchor) ||
+    if (!anchor || anchor === actionAnchor || anchor.closest(card) !== host || anchor === host || !visible(anchor) ||
         !values.length || values.length > 4 || values.join(' ').length > 120) {
       note?.remove();
       return;
@@ -189,6 +189,16 @@
     const title = product ? [...root.querySelectorAll('#productTitle,#title h1,h1#title')].find(current) : first(root,[
       '.sc-product-title .a-truncate-full','.sc-product-title','.sc-product-link h2','.sc-product-title-text','.sc-product-link .a-truncate-full',
       '[data-cy="title-recipe"] h2','h2','[data-product-title]']);
+    // While a listing is being recycled, its title/photo can still link to
+    // the old item. Wait for the explicit product identifiers to agree.
+    if (kind === 'listing') {
+      const links = [title?.closest('a[href]'), title?.querySelector('a[href]'),
+        root.querySelector('img.s-image')?.closest('a[href]')];
+      for (const a of links) {
+        const linked = a?.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
+        if (linked && linked !== id) return null;
+      }
+    }
     const name = text(title) || clean(title?.getAttribute('aria-label') ||
       (!product && (link?.getAttribute('aria-label') || root.querySelector('img.s-image,img.sc-product-image')?.alt)));
     let options, qty;
@@ -529,10 +539,15 @@
     const spare = makeButton('cart');
     const listings = new Map();
     function scanListing(host,enabled) {
+      // Cloning a row copies button markup without the live click listener.
+      // Only keep the instance we created for this exact result.
+      const old = listings.get(host);
+      for (const btn of host.querySelectorAll('[data-family-kind="listing"]')) {
+        if (btn !== old?.button && btn.closest(card) === host) btn.remove();
+      }
       let anchor, replace = false;
       if (enabled && host.isConnected && host.matches(card) && valid(host.dataset.asin) &&
           !host.closest('[hidden],[aria-hidden=true],.aok-hidden')) {
-        summarize(host);
         for (const el of host.querySelectorAll(controls + ',[data-action="add-to-cart"]')) {
           if (el.closest(card) !== host || el.classList.contains('family-share')) continue;
           const kind = action(el);
@@ -546,9 +561,9 @@
         // MShop layers direct children of the result on top of its photo.
         anchor ||= host.querySelector('[data-cy="price-recipe"],.a-price:not(.a-text-price)')?.closest('.a-row,[data-cy="price-recipe"]');
         if (anchor?.parentElement.closest('a,button,[role=button]')) anchor = null;
+        summarize(host,anchor);
       }
       else host.querySelector('.family-options')?.remove();
-      const old = listings.get(host);
       if (old && (old.anchor !== anchor || old.replace !== replace)) {
         release(old.anchor);
         old.button.remove();
@@ -574,7 +589,7 @@
       if (previous.isConnected || !ask.isConnected || !productPath()) return;
       const root = productRoot();
       const chosen = selection(root);
-      if (chosen?.options.length) {
+      if (chosen && (chosen.options.length || chosen.qty)) {
         saved = {url:location.href, id:productId(root), chosen:JSON.stringify(chosen),
           lines:chosen.options.concat(chosen.qty ? ['Quantity: '+chosen.qty] : [])};
       }
@@ -586,11 +601,12 @@
       }
       const root = productRoot();
       if (saved.id === productId(root) && saved.chosen === JSON.stringify(selection(root))) {
+        delete saved.review;
         previous.remove();
         return false;
       }
       const message = 'Your choices changed. Before, you picked:\n'+saved.lines.join('\n')+
-        '\nCheck the current choices below. Tap Send again if they are right.';
+        '\nCheck this item. Tap Send again if everything looks right.';
       if (previous.textContent !== message) previous.textContent = message;
       const anchor = document.getElementById('family-selection') || ask;
       if (anchor.previousElementSibling !== previous) anchor.before(previous);

@@ -35,6 +35,10 @@
       min-height:48px!important;min-width:min(48px,100%);max-width:100%;box-sizing:border-box;
       touch-action:manipulation
     }
+    :is(#dp,#dp-container,#buybox,[data-family-cart]) :is(
+      select#quantity,select[name="quantity"],[id^="variation_"] select) {
+      font-size:max(18px,1rem)!important;line-height:1.3!important;height:auto!important;
+    }
     :is(#dp,#dp-container,${card},[data-family-cart]) :is(a,button,input,select,[role=button]):focus-visible {
       outline:3px solid #075985!important;outline-offset:2px;scroll-margin-block:72px
     }

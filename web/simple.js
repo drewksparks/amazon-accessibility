@@ -49,12 +49,13 @@
     ${promos ? `
     :is(#dp,#dp-container,[data-component-type="s-search-result"],#gw-layout)
       :is(#dealCountdownTimer,#dealCountdownTimer_feature_div,.deal-countdown-timer,
-      [data-cy="deal-countdown-recipe"],[data-cy="deal-badge-recipe"],.s-coupon-highlight-promotion-badge,
+      [data-cy="deal-countdown-recipe"],[data-cy="deal-badge-recipe"],
       #creditCardBanner,#floatingPromoBanner,#promotionalOverlay_feature_div,#recommendations_feature_div,
       [data-cy="recommendations-recipe"],#sims-complementary_feature_div,#sims-consolidated-2_feature_div):not(:has(
         input,select,.a-price,#quantity,#availability,#deliveryBlockMessage,#productTitle,
         #add-to-cart-button,[role=alert],[role=switch],[id^="variation_"],[id^="sns" i],
-        .a-icon-star,.a-icon-star-small,[data-component-type="s-search-result"]
+        .a-icon-star,.a-icon-star-small,[data-component-type="s-search-result"],
+        #customerReviews,#acrCustomerReviewText,[data-cy="reviews-block"],[aria-live]
       )) {display:none!important}
     ` : ''}
     /* Only hide a recurring alternative beside an explicitly selected one-time
@@ -252,7 +253,13 @@
       || document.querySelector('#feature-bullets li:not(.aok-hidden) .a-list-item,#featurebullets_feature_div li,#topHighlights_feature_div li');
     let preview = document.getElementById('family-preview');
     const text = textOf(source);
-    if (!photo || !text || !document.querySelector('#productTitle') || photo.closest('a,button') ||
+    // Skip our excerpt when the original paragraph is already beside the
+    // photos. Ignore our own controls when deciding what comes next.
+    let next = photo?.nextElementSibling;
+    while (next?.matches('#family-preview,.family-browse-button')) next = next.nextElementSibling;
+    const adjacent = next?.matches('#productDescription,#productDescription_feature_div') &&
+      next.contains(source) && source.getClientRects().length && getComputedStyle(source).visibility === 'visible';
+    if (!photo || !text || adjacent || !document.querySelector('#productTitle') || photo.closest('a,button') ||
         !(photo.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING)) {
       preview?.remove();
       return;

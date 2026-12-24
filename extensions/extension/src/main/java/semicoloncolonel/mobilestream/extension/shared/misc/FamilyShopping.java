@@ -418,6 +418,10 @@ public final class FamilyShopping {
         fields.setOrientation(android.widget.LinearLayout.VERTICAL);
         int pad = Math.round(18 * activity.getResources().getDisplayMetrics().density);
         fields.setPadding(pad, pad / 2, pad, 0);
+        android.widget.TextView help = new android.widget.TextView(activity);
+        help.setText("Check the name and number. You review the text in Messages before sending.");
+        help.setTextSize(18);
+        fields.addView(help);
         EditText name = new EditText(activity);
         name.setSingleLine(true);
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
@@ -435,7 +439,6 @@ public final class FamilyShopping {
         scroll.addView(fields);
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("Sharing settings")
-                .setMessage("Check the name and number. You review the text in Messages before sending.")
                 .setView(scroll).setNegativeButton("Cancel", null)
                 .setPositiveButton(body == null ? "Save" : "Continue", null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {

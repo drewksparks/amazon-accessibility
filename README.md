@@ -7,16 +7,37 @@ extract Amazon, trim the shared filters and build files, and add the patches bel
 
 **Source changes since 0.5.0 are unreleased.** The Morphe feed continues to serve the existing 0.5.0 bundle. CI builds are test artifacts.
 
-* **Large text layout** puts the photo above a three-line title in recognized search results up to 600 CSS pixels wide. It preserves the underlying title, product links and system text scaling. On a cached search, it tries to bring the tapped result back if it went off screen. Touching or scrolling cancels that correction. Nothing is written to storage.
-* **Shopping assistant** replaces search Add to cart with an item sharing button. Product pages show Ask [name] above the regular Add to cart and hide Buy Now. In the cart, Send Cart to [name] replaces recognized checkout controls. Recognized replacement controls are guarded against implicit keyboard submission. Quantity, selection and delete stay available. The draft includes checked active rows found in the loaded page, excluding saved items and recommendations. The live count shows selected product rows, so two units of one product count as one row. Scroll to load large carts first. Rows without a selection control or selection flag are treated as active. If the selected rows change during a tap, check the count and tap again. Check the draft in Messages before sending.
-* **Setup** opens on the first share. Enter a display name and mobile number. Select Sharing settings in the cart to change them. Existing 0.3.x installs with a saved number default to Drew. The webpage receives a display name and a settings revision. Changing the number under the same name invalidates stale drafts before opening Messages. The number stays in Android app preferences and is passed to Messages, never to page JavaScript.
-* **Drafts** include the title, displayed price, readable options, quantity and a clean product link per item. Search results assume one unless a quantity is shown. Unclear prices and unknown quantities are labeled. Conflicting product identifiers or selections stop the draft. If the sharing connection fails twice, reload the page. Check the details and recipient before sending. Long messages may be split or converted to MMS by your messaging app. Identical taps on sharing or settings within 1.2 seconds are ignored. No SMS permission or automatic sending. Opening a draft does not confirm that it was sent, so there is no shared-items history.
-* **Simple browsing** keeps the usual search and navigation. It hides recognized Home promotions behind Show deals and suggestions while keeping the recent browsing section. It targets visible camera and voice shortcuts and the labeled menu tab after Cart. Custom-drawn controls can remain.
-* **Product pages** show a short description, expand highlights and recap recognizable choices near the sharing button. Pack size and cart quantity are separate. Recognized upsells, comparisons, financing and inactive Subscribe & Save offers are hidden. The patch never selects a purchase mode. Active or unclear subscription terms should remain visible. Always verify the offer on the device.
-* **View photos** opens a screen-sized viewer within the app for recognized, loaded product images. Use Previous, Next, Larger, Fit and Close. Other images, video and gestures remain available in the original gallery.
-* **Hide sponsored listings** now checks newly loaded ad containers before the next paint. The initial page and some late changes may still shift. The app controls when the patch first runs.
+## Sharing one item
 
-The web changes target US Amazon content. The layout varies by experiment and app version. These patches are not a purchase lock. Listings without recognized markup may be missed. The inherited Hide sponsored listings and optional Disable AI patches remain available.
+1. On a search result or product page, tap **Send to Drew**. For a specific size or color, open the product and choose it first.
+2. On first use, confirm the display name and enter the mobile number. You can do this ahead of time under **Cart → Sharing settings**.
+3. Check the text in Messages. Tap Send there when ready, or go back to keep shopping. Opening the draft never sends it or places an order.
+
+The display name replaces Drew if you change it. Each draft includes the product title, displayed price, readable choices, quantity and a direct Amazon link. Pack size and order quantity are separate. Listings assume one unless a quantity is shown. Unclear prices or quantities are labeled. Conflicting product details can stop the draft until the page finishes loading. Long messages may be split or converted to MMS by your messaging app.
+
+**Send my cart to Drew** opens a draft for selected, loaded product rows. Scroll to load a long cart first. Two units of one product count as one row. Rows with no selection control or flag are treated as active. Saved items and recommendations are excluded. If the selection changes during a tap, review the count and try again. Quantity, selection and deletion remain available. The patch highlights **Undo** and **Keep shopping** only where Amazon provides the corresponding action.
+
+The number stays in Android app preferences and goes to Messages when drafting. The page receives the display name and a revision so a number change invalidates stale drafts. There is no SMS permission, automatic sending or sharing history. Repeated identical taps on sharing or settings within 1.2 seconds are ignored. If the connection fails twice, reload the page.
+
+## Setup and controls
+
+For the full experience, include **Large text layout**, **Shopping assistant**, **Simple browsing** and **Hide sponsored listings** when patching. **Disable AI** remains optional. These patches target US Amazon Shopping. The declared versions are 32.20.2.100, 32.20.0.100 and 32.19.0.100 (full APKM). Layouts and experiments vary even within one version.
+
+Open **Cart → Shopping settings** to change local preferences. All seven options start enabled. Save and open a new page to see changes. Cached pages can retain old settings. Switches only affect patches included in the installed build.
+
+| Setting | What it does |
+| --- | --- |
+| Simplified shopping | Keeps typed search, Home, Cart and recent browsing. Simplifies recognized shortcuts and expands highlights. Adds a **View photos** button for recognized loaded images while keeping the original gallery. |
+| Extra-large search photos | Shows taller photos above three-line titles on narrow results pages up to 600 CSS pixels wide. |
+| High-contrast buttons | Increases contrast on the sharing and photo controls. |
+| Reduce motion | Reduces transitions in recognized shopping controls and stops autoplay in identified promotional videos. |
+| Hide sponsored listings | Filters known ad placements, including late arrivals. Some layout shifts can still occur. |
+| Hide promotional clutter | Hides recognized timers, financing offers and recommendations. **Show deals and suggestions** reveals filtered Home cards. |
+| Hide Buy Now and checkout | Hides and guards recognized Buy Now and checkout controls, including implicit keyboard submission. Turning it off requires confirmation. |
+
+**These patches cannot guarantee that purchases are blocked.** Search sharing replaces recognized Add to cart controls. Product pages keep Add to cart below the sharing button. The patch never selects a purchase mode. Active and unclear recurring offers should remain visible. Check any subscription terms on the device.
+
+Large text layout emphasizes current prices, availability and delivery. Explicit model, size, color or pack details may appear below a search title. The patch keeps the full title for sharing and never guesses choices from its wording. When a cached search loses its position, it tries once to restore the tapped result. User input cancels the correction. On a cached product page, changed choices can trigger a review before sharing. These checks use temporary page memory and do not save browsing history.
 
 ## Build
 
@@ -24,6 +45,19 @@ This repo includes no Amazon APK or signing key. Enable Actions on the fork and 
 
 ## Validation
 
-Run `python3 tests/bundle.py` after building to check the archive, manifest and embedded scripts. Run `node tests/share.mjs` for the simulated message path. With Python Playwright and its Chromium installed, run `python3 tests/listings.py` for all offline fixtures including large text, recurring offers, navigation, photos, ad removal, cart selection, duplicate taps, keyboard submission, missed connections and recycled rows. These cannot establish app compatibility.
+Run `python3 tests/bundle.py` after building to check the archive, manifest and embedded scripts. Run `node tests/share.mjs` for the simulated message path. With Python Playwright and Chromium installed, run `python3 tests/listings.py` for the offline fixtures. They cover 260–412 CSS pixel widths, large text, 250 results, delayed and recycled content, lost connectivity, recurring offers, photos, cart selection, repeated taps and keyboard submission.
 
-Try a spare device first. The inherited targets are 32.20.2.100, 32.20.0.100 and 32.19.0.100 (full APKM). Enable Large text layout, Shopping assistant and Simple browsing. On the Pixel 9a set display size and font to maximum. Check long names, prices, scroll-loaded results, selected sizes and colors, Back, and TalkBack. Check that a two-pack with quantity one has a matching recap and draft. Confirm active recurring charges, delivery dates and typed search are visible. Try both cancellation and retry after returning from Messages. Test Buy Now and checkout suppression only on offline fixtures. Verify the draft links to the correct variant, cancel the draft, and check that nothing was sent. Capture cropped screenshots of remaining clipping with account details hidden. A patched app has a different signature and may require removing the original app, losing local data.
+CI also runs a synthetic Android 15 WebView with 200% text zoom and font scale 2.0. It checks Back, rotation, accessible actions, a captured draft and settings. It has no Internet permission. It does not run Amazon, send a text or verify TalkBack speech.
+
+### Pixel 9a check before handoff
+
+1. Try a spare device first. Set display and font size to maximum. Check typed search, long titles, prices, late results, Back and rotation. Confirm the list stays put if you start scrolling.
+2. Choose a two-pack with quantity one. Verify the choices, price, availability, delivery, photos, reviews and any recurring charge. With TalkBack on, listen to the button label and review hint. Check focus after closing the viewer.
+3. Tap **Send to Drew**. Check the recipient, details and variant link in Messages. Cancel, return and retry. Confirm nothing was sent. Try a selected cart with one unchecked item. Test Buy Now and checkout suppression only on offline fixtures.
+4. Change one setting, save, and reopen a page. Verify the recipient and purchase guards are unchanged. If reporting a layout issue, crop or redact all personal details.
+
+### Recovery
+
+For a layout problem, change one display setting and reopen the page. For a broken shopping flow, stop using the test build. Keep the previous working installation package and its signing key private. The [Morphe feed](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-bundle.json) currently points to [0.5.0](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/845f49c1a56c45bcb7b7cae1324235d9eee9e80a/patches-0.5.0.mpp), which predates the new safeguards. Its SHA-256 is `4d147fba5078694451b2f7b28b19f2380faad0f9f8a213aaa0f7187c8982eb5b`.
+
+To rebuild the previous setup, use the same compatible Amazon version, prior bundle and local app signing key. Only install in place if Android accepts it. A different signature or downgrade can block installation. Uninstalling can erase local settings and sign-in data. Recheck the recipient and draft before handing the phone back.

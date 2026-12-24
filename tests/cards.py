@@ -108,16 +108,19 @@ with sync_playwright() as p:
           const event = type=>dispatchEvent(new PageTransitionEvent(type,{persisted:true}));
           if (mode !== 'no-leave') event('pagehide');
           if (mode === 'recycled') el.dataset.asin='B000000012';
+          if (mode === 'redrawn') el.outerHTML=el.outerHTML;
           scrollTo(0,mode==='visible' ? scrollY-60 : 0);
           const position = scrollY;
           event('pageshow');
           if (mode === 'interrupt') dispatchEvent(new WheelEvent('wheel'));
           await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-          return mode==='restore' ? Math.abs(el.getBoundingClientRect().top-before)<2 : scrollY===position;
+          return mode==='restore'||mode==='redrawn' ?
+            Math.abs(document.querySelector('article').getBoundingClientRect().top-before)<2 : scrollY===position;
         }""",mode)
-    for mode in ('restore','visible','no-leave','interrupt','recycled'):
+    for mode in ('restore','visible','no-leave','interrupt','recycled','redrawn'):
+        result.evaluate("el=>el.dataset.asin='B000000006'")
         assert restore_case(mode), mode
-    result.evaluate("el=>el.dataset.asin='B000000006'")
+    assert result.locator('.family-share').count() == 1
     print('Return position, visible result, interaction and reused item checks passed')
 
     # Recycle the same result with the opposite source order and absolute columns.

@@ -80,10 +80,38 @@ with sync_playwright() as p:
     assert page.locator('img').bounding_box()['height'] < 220
     print('Single-item wording, explicit model, color, pack, large photos and recycled choices passed')
 
+    # Simulate a connection drop while a search result is being recycled.
+    # There must never be a draft mixing old links with a new product.
+    load('/s?k=sample','<input type="search" aria-label="Find">'+listing)
+    page.context.set_offline(True)
+    page.get_by_role('searchbox').focus()
+    page.locator('article').evaluate("el=>el.dataset.asin=''")
+    send.wait_for(state='detached')
+    page.evaluate("""()=>setTimeout(()=>{
+      document.querySelector('article').dataset.asin='B000000007'
+    },250)""")
+    send.wait_for()
+    assert page.evaluate("!navigator.onLine && document.activeElement.type==='search' && !messages.length")
+    send.tap()
+    page.wait_for_function("messages.length===1 && messages[0]==='check-item'")
+    page.context.set_offline(False)
+    page.evaluate("""()=>{
+      messages.length=0;
+      for(const link of document.querySelectorAll('article a')) link.href='/dp/B000000007';
+      document.querySelector('h2 a').textContent='Updated item';
+    }""")
+    settle()
+    assert page.evaluate('navigator.onLine && !messages.length')
+    send.tap()
+    updated = draft()
+    assert updated['name']=='Updated item' and updated['id']=='B000000007'
+    print('Delayed results, offline interruption and conflicting product links passed')
+
     load('/dp/B000000001',product)
     assert send.is_visible() and 'before sending' in send.get_attribute('aria-description')
     for selector in ('#availability','#deliveryBlockMessage','.priceToPay'):
         assert page.locator(selector).is_visible()
+    assert page.locator('#quantity').evaluate('el=>parseFloat(getComputedStyle(el).fontSize)>=32')
     assert not page.locator('#dealCountdownTimer').is_visible()
     assert page.locator('video').evaluate_all('els=>els.map(e=>e.autoplay)') == [True,False]
     page.locator('#add-to-cart-button').dblclick()
