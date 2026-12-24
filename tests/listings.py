@@ -218,7 +218,7 @@ with sync_playwright() as p:
     share_cart.first.dblclick()
     page.wait_for_function('messages.length === 1')
     first = page.evaluate('messages[0]')
-    assert first == {'kind':'cart','recipient':'Drew','items':[
+    assert first == {'kind':'cart','recipient':'Drew','revision':0,'items':[
         dict(id='B000000007',name='Green tea',price='$12.99',options='Flavor: Mint',qty='2'),
         dict(id='B000000008',name='Mug',price='$9.50',options='Color: White, Size: Large',qty='1')
     ]}, first
@@ -262,5 +262,5 @@ with sync_playwright() as p:
 # Keep a single test command for existing builds and pull requests.
 if __name__ == '__main__':
     import runpy
-    for suite in ('cards', 'details', 'browse', 'ads'):
+    for suite in ('cards', 'details', 'browse', 'ads', 'reliability'):
         runpy.run_path(str(Path(__file__).with_name(suite + '.py')), run_name='__main__')

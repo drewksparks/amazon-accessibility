@@ -23,14 +23,15 @@ jobs:
           out=$(mktemp -d)
           javac -d "$out" $(find extensions -name ShoppingText.java) tests/ShoppingTextTest.java
           java -cp "$out" semicoloncolonel.mobilestream.extension.shared.misc.ShoppingTextTest
-          python3 -m pip install playwright
+          python3 -m pip install playwright==1.66.1
           python3 -m playwright install --with-deps chromium
           python3 tests/listings.py
       - run: bash gradlew clean :patches:buildAndroid
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: python3 tests/bundle.py
       - uses: actions/upload-artifact@v4
         with:
           name: amazon-accessibility
-          path: patches/build/libs/*.mpp
+          path: patches/build/libs/patches-*.mpp
           if-no-files-found: error

@@ -38,7 +38,6 @@ fixture = """
       </div>
     </div>
     <select id="quantity"><option>1</option><option>2</option></select>
-    <button class="family-share" data-family-kind="product">Ask</button>
     <button id="add-to-cart-button">Add to cart</button>
   </div>
 </div>
@@ -51,7 +50,14 @@ with sync_playwright() as p:
     page.goto('https://www.amazon.com/dp/B000000123')
     page.add_script_tag(content=simple)
     page.add_script_tag(content=simple)
+    assert page.evaluate(Path('web/share.js').read_text().rstrip().rstrip(';'))
+    page.evaluate("""()=>{
+      const c = new MessageChannel();
+      window.nativePort = c.port1;
+      dispatchEvent(new MessageEvent('message',{data:'family-port-v1',ports:[c.port2]}));
+    }""")
     recap = page.locator('#family-selection')
+    recap.wait_for()
     assert recap.count() == 1
     assert recap.text_content() == 'Color: Red\nSize: Small\nQuantity: 1'
     assert page.locator('#family-selection + .family-share + #add-to-cart-button').is_visible()

@@ -5,15 +5,11 @@ import android.util.Log;
 /**
  * "Hide sponsored listings" for the shopping apps.
  *
- * Asks the store's own services for results without sponsored products, using the switches
- * those services already have. Everything is decided on-device; nothing is sent anywhere by
- * this class.
+ * Hides recognized ad markup locally in US Amazon WebViews.
  */
 @SuppressWarnings("unused")
 public final class ShoppingAdsFilter {
     private static final String TAG = "MSP-ADS";
-
-    private static boolean logged;
 
     private ShoppingAdsFilter() {
     }
@@ -60,6 +56,7 @@ public final class ShoppingAdsFilter {
      * stays. The walk stops at the first element that shows anything else, and at 900 pixels.
      */
     private static final String HIDE_AMAZON_SPONSORED = "(function () {\n"
+            + "  if (location.origin !== 'https://www.amazon.com' && location.origin !== 'https://amazon.com') return;\n"
             + "  if (document.getElementById('msp-hide-sponsored')) { return; }\n"
             + "  var sel = " + jsString(android.text.TextUtils.join(",", AMAZON_SPONSORED)) + ";\n"
             + "  var style = document.createElement('style');\n"
@@ -112,10 +109,16 @@ public final class ShoppingAdsFilter {
             + "    records.forEach(function (r) {\n"
             + "      var box = r.target.closest('[data-msp-collapsed]');\n"
             + "      if (box) { box.removeAttribute('data-msp-collapsed'); collect(box); }\n"
+            + "      else if (r.type === 'attributes') {\n"
+            + "        var ad = r.target.closest(sel);\n"
+            + "        if (ad) { queued.add(ad); }\n"
+            + "      }\n"
             + "      else { r.addedNodes.forEach(collect); }\n"
             + "    });\n"
             + "    if (queued.size && !frame) { frame = requestAnimationFrame(collapse); }\n"
-            + "  }).observe(document.documentElement, {childList: true, subtree: true});\n"
+            + "  }).observe(document.documentElement, {childList: true, subtree: true, attributes: true,\n"
+            + "    attributeFilter: ['class','id','data-component-type','data-ad-id','data-ad-feedback',\n"
+            + "      'data-ad-placement-metadata','cel_widget_id']});\n"
             + "  collect(document.documentElement);\n"
             + "  collapse();\n"
             + "})();";
@@ -127,7 +130,7 @@ public final class ShoppingAdsFilter {
     /** Amazon: hides sponsored products on the page the app's web view is showing. */
     public static void hideAmazonSponsored(android.webkit.WebView webView) {
         try {
-            if (webView != null) {
+            if (FamilyShopping.origin(webView) != null) {
                 webView.evaluateJavascript(HIDE_AMAZON_SPONSORED, null);
             }
         } catch (Throwable t) {

@@ -25,8 +25,7 @@
     #primeDPUpsell_feature_div,#primeUpsell_feature_div,#giftCardUpsell_feature_div,
     #nav-bottom-bar [aria-label="Menu" i],#nav-bottom-bar #nav-hamburger-menu,
     [role="tablist"][aria-label*="bottom" i] [aria-label="Menu" i] {display:none!important}
-    :is(#nav-search,[role="search"]) :is([aria-label*="voice" i],[aria-label*="camera" i],[aria-label*="amazon lens" i],[aria-label*="visual search" i]),
-    #nav-voice-search,#nav-camera-search,#nav-search-lens,#brandStoreLink,#brandStore_feature_div,
+    #brandStoreLink,#brandStore_feature_div,
     #bylineInfo[href*="/stores/"],#bylineInfo_feature_div a[href*="/stores/"],
     #shipsFromSoldBy_feature_div,#tabular-buybox,#tabular_buybox,#merchant-info,#merchantInfoFeature_feature_div,
     #tabularBuybox_feature_div,#sims-fbt,#purchase-sims-feature,#purchase-sims-feature_div,
@@ -87,9 +86,14 @@
     }
     /* Keep product links, badges, swatches and the sharing action intact. */
     :is(#nav-search-bar-form,#nav-search-keywords-container,#nav-search,[role=search],header form[action="/s"])
-      :is(button,[role=button],a,input[type=image]):is([aria-label*="microphone" i],[title*="voice" i],
-      [title*="camera" i],[aria-label*="voice" i],[aria-label*="camera" i],[aria-label*="lens" i],
-      [data-action*="voice" i],[data-action*="camera" i],:has([alt*="camera" i],[alt*="voice" i])),
+      :is(button,[role=button],a,input[type=image]):not(:has(input,textarea,[contenteditable])):is(
+        #nav-voice-search,#nav-camera-search,#nav-search-lens,
+        [aria-label="Microphone" i],[aria-label="Camera" i],[aria-label="Amazon Lens" i],
+        [aria-label="Camera search" i],[aria-label="Voice search" i],[aria-label="Visual search" i],
+        [aria-label="Search by voice" i],[aria-label="Search with camera" i],
+        [title="Camera search" i],[title="Voice search" i],
+        [data-action="voice-search" i],[data-action="camera-search" i],
+        :not([aria-label]):has([alt="camera" i],[alt="voice" i])),
     :is(#nav-bottom-bar,#navFooterMobile,#nav-bottom-nav,[role=navigation],[role=tablist]):has([href*="/cart"],[aria-label*="cart" i])
       :is([aria-label="Open menu" i],[aria-label="Menu" i],[aria-label="Main menu" i],#nav-hamburger-menu),
     [data-component-type="s-search-result"] :is(button,[role=button],a:not([href*="/dp/"]),[role=switch])
@@ -137,7 +141,7 @@
   const details = '#productOverview_feature_div,#featurebullets_feature_div,#feature-bullets,#productDetails_expanderSectionTablesSection,#topHighlights_feature_div,#productFactsDesktopExpander,#productFactsMobileExpander,#productDescription_feature_div';
   const textOf = el => (el?.textContent || '').replace(/\s+/g,' ').trim();
   const recurring = '[id^="sns" i],[id*="subscribeAndSave" i],[data-a-name="sns" i],[data-a-name="subscribeAndSave" i]';
-  const keep = recurring + ',#quantity,[name="submit.add-to-cart"],[id^="variation_"],#productTitle,#buybox,#add-to-cart-button,.family-share,#ASIN,#twister,select,#imageBlock,#productDescription,#feature-bullets,.a-price.priceToPay';
+  const keep = recurring + ',[role=switch],input[type=checkbox],input[type=radio],[role=radio],[data-family-subscription],#quantity,[name="submit.add-to-cart"],[id^="variation_"],#productTitle,#buybox,#add-to-cart-button,.family-share,#ASIN,#twister,select,#imageBlock,#productDescription,#feature-bullets,.a-price.priceToPay';
   function mute(el) {
     if (el && !el.matches(keep) && !el.querySelector(keep)) el.setAttribute('data-family-muted','');
   }
@@ -164,10 +168,9 @@
     }
     if (/^(?:protection plans?|add (?:a )?protection plan|customers (?:who .+ also (?:bought|viewed)|also (?:bought|viewed|considered))|frequently bought together|buy it with|you might also like|related products|similar items|more items to explore|inspired by your browsing history|products related to this item|compare with similar items)\b/i.test(text)) {
       mute(el.closest('[id$="_feature_div"],[data-cel-widget],.a-carousel-container,.a-cardui,section,.a-accordion-row-container') || el);
-    } else if (/\bAPR\b|\$\s*[\d,.]+\s*\/(?:mo|month)\b|\bpay over time\b/i.test(text)) {
-      const offer = el.closest('.a-row,p,.a-section,[id$="_feature_div"]');
-      if (offer && textOf(offer).length < 230 && !offer.querySelector('.a-price:not(.a-text-price),#priceblock_ourprice')) mute(offer);
-      else if (!el.closest('.a-price') && !el.querySelector('.a-price')) mute(el);
+    } else if (/^pay over time (?:at|with) [0-9.]+% APR[.]?$/i.test(text)) {
+      // Month names and per-month prices also occur in delivery and recurring terms.
+      if (el.matches('.a-row,p') && !el.closest('[data-family-subscription],#twister,[id^="variation_"]')) mute(el);
     } else if (/^(?:ships from|sold by|ships from and sold by)\b/i.test(text)) {
       const block = el.closest('table,ul,.a-cardui,[id$="_feature_div"],section,.a-section');
       if (block && /ships from/i.test(textOf(block)) && /sold by/i.test(textOf(block))) mute(block);
@@ -209,50 +212,8 @@
       if (!el.hasAttribute('data-family-subscription')) el.setAttribute('data-family-subscription','');
     }
   }
-  // Mirror only visible, explicit selections. Don't infer variants from titles,
-  // assign default quantities or replace Amazon's original controls.
-  function refreshSelection() {
-    let recap = document.getElementById('family-selection');
-    const visible = el => el && !el.closest('[hidden],[aria-hidden=true],.aok-hidden,[data-family-muted]') &&
-      el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
-    const anchor = document.querySelector('.family-share[data-family-kind=product]');
-    if (!visible(anchor) || !document.querySelector('#productTitle') || anchor.parentElement.closest('button,a,label,[role=button]')) {
-      recap?.remove();
-      return;
-    }
-    const fields = new Map();
-    const ambiguous = new Set();
-    const selectors = '[id^="variation_"] .selection,#twister .selection,.inline-twister-dim-title-value,[id^="variation_"] select';
-    for (const choice of document.querySelectorAll(selectors)) {
-      if (!visible(choice) || choice.closest('.a-carousel-card,[data-component-type="s-search-result"]')) continue;
-      const value = textOf(choice.matches('select') ? choice.selectedOptions[0] : choice);
-      const box = choice.closest('[id^="variation_"],.inline-twister-row,.a-section');
-      const title = box?.querySelector('label,.a-form-label,.inline-twister-dim-title');
-      const label = textOf(title).replace(/:.*$/,'').trim();
-      if (title?.contains(choice) && !textOf(title).includes(':')) continue;
-      if (!label || label.length > 32 || !value || value.length > 100 || /^(select|choose|see options)\b/i.test(value)) continue;
-      if (fields.has(label) && fields.get(label) !== value) ambiguous.add(label);
-      fields.set(label,value);
-    }
-    for (const label of ambiguous) fields.delete(label);
-    if (!fields.size || fields.size > 5) {
-      recap?.remove();
-      return;
-    }
-    const qty = [...document.querySelectorAll('#quantity,#buybox [name="quantity"],#quantity_feature_div .a-dropdown-prompt')].find(visible);
-    const number = qty ? String(qty.value || textOf(qty)).replace(/^quantity\s*:?\s*/i,'').trim() : '';
-    if (/^[1-9]\d{0,3}$/.test(number)) fields.set('Quantity',number);
-    const summary = [...fields].map(([key,val]) => key + ': ' + val).join('\n');
-    if (!recap) {
-      recap = document.createElement('div');
-      recap.id = 'family-selection';
-    }
-    if (recap.textContent !== summary) recap.textContent = summary;
-    if (anchor.previousElementSibling !== recap) anchor.before(recap);
-  }
   function refreshDetails() {
     updateSubscriptionCards();
-    refreshSelection();
     document.querySelectorAll(details).forEach(part=>{ if (!part.hasAttribute('data-family-details')) part.setAttribute('data-family-details',''); });
     document.querySelectorAll('[data-family-details]').forEach(part => {
       part.querySelectorAll('.a-expander-content,.a-expander-partial-collapse-content,.a-truncate-full').forEach(body => {
@@ -290,14 +251,14 @@
     requestAnimationFrame(() => { scheduled = false; refreshDetails(); });
   }
   function trim(el) {
-    if (el.closest(recurring) || el.closest('#family-selection')) return;
+    if (el.closest(recurring) || el.closest('[data-family-subscription],#family-selection')) return;
     if ((!el.childElementCount || el.matches('h2,h3,h4,[role=heading],a,p,.a-row')) && el.closest(scope) && !el.closest('h1,#productTitle,select,.family-share')) simplify(el);
     if (el.childElementCount || !el.closest(scope) || el.closest('h1,h2,.a-price,#productTitle,select,.family-share')) return;
     const text = (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g,' ').trim();
     if (text.length > 120) return;
     if (/^(?:[\d,.]+[km]?\+? bought in past month|share(?: this (?:product|item))?|like|add to (?:wish )?list|save to list|select plan|ask rufus|ask a question|compare with similar items)$/i.test(text)) {
       const target = el.closest('button,a,[role=button]') || el;
-      if (!target.querySelector('input,select,.a-price,.family-share') && target.textContent.trim().length <= 120) target.style.setProperty('display','none','important');
+      if (!target.querySelector('input,select,.a-price,.family-share') && target.textContent.trim().length <= 120) mute(target);
     }
   }
   function clean(root) {
@@ -305,15 +266,29 @@
     if (root.matches(selectors)) trim(root);
     root.querySelectorAll(selectors).forEach(trim);
   }
+  updateSubscriptionCards();
   document.querySelectorAll(scope).forEach(clean);
   refreshDetails();
   document.addEventListener('change',scheduleDetails,true);
   window.addEventListener('pageshow',scheduleDetails);
   new MutationObserver(records => {
-    for (const r of records) for (const node of r.addedNodes) {
-      if (node.nodeType === 3 && node.parentElement) trim(node.parentElement);
-      else clean(node);
+    // A reused row must be classified from its new content, even when
+    // Amazon changes only a text node. Don't leave stock or terms muted.
+    const changed = new Set();
+    for (const r of records) {
+      const parent = r.target.nodeType === 3 ? r.target.parentElement : r.target;
+      const muted = parent?.closest('[data-family-muted]');
+      if (muted) {
+        muted.removeAttribute('data-family-muted');
+        changed.add(muted);
+      }
+      if (parent?.matches('.a-row,p')) changed.add(parent);
+      for (const node of r.addedNodes) {
+        if (node.nodeType === 1) changed.add(node);
+        else if (node.parentElement) changed.add(node.parentElement);
+      }
     }
+    changed.forEach(clean);
     scheduleDetails();
   }).observe(document.documentElement,{childList:true,characterData:true,subtree:true});
 })();

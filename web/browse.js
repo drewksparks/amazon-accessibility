@@ -92,7 +92,10 @@
     return [...found.values()];
   }
   let viewer, gallery, productKey;
-  const currentKey = () => location.pathname + '|' + (document.getElementById('ASIN')?.value || '');
+  function currentKey() {
+    const values = [...document.querySelectorAll('#ASIN,#buybox input[name="ASIN"]')].map(el=>el.value);
+    return JSON.stringify([location.pathname,...values]);
+  }
   const view = button('View photos',()=>{
     if (!gallery?.isConnected || viewer?.open || !product()) return;
     const images = photos(gallery);
@@ -146,7 +149,8 @@
   function refreshPhotos() {
     if (typeof HTMLDialogElement === 'undefined' || !HTMLDialogElement.prototype.showModal) return;
     const block = product() && document.getElementById('productTitle') && document.querySelector(galleries);
-    if (viewer?.open && (block !== gallery || productKey !== currentKey())) viewer.close();
+    if (viewer?.open && (block !== gallery || productKey !== currentKey() ||
+        !photos(block).some(image=>image.src === viewer.querySelector('img').src))) viewer.close();
     gallery = block;
     if (!block || block.closest('form,a,button,[role=button],[hidden],[aria-hidden=true]') || !photos(block).length) {
       view.remove();
@@ -166,7 +170,11 @@
     if (!pending) {pending = true;requestAnimationFrame(refresh);}
   }
   refresh();
-  new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true});
+  new MutationObserver(records=>{
+    if (records.some(r=>r.type === 'childList' || r.target.matches('#ASIN,#buybox input[name="ASIN"]') ||
+        r.target.closest(galleries))) schedule();
+  }).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['src','srcset','value']});
+  document.addEventListener('change',schedule,true);
   document.addEventListener('load',e=>{
     if (e.target instanceof HTMLImageElement && e.target.closest(galleries)) schedule();
   },true);

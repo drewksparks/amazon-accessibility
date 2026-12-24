@@ -12,6 +12,10 @@ public class ShoppingTextTest {
         ShoppingText.append(s, 0, "B000000007", "Tea", "", "", "1");
         if (!s.toString().equals("\n\nTea\nPrice unavailable | Qty 1\nhttps://www.amazon.com/dp/B000000007"))
             throw new AssertionError(s);
+        s.setLength(0);
+        ShoppingText.append(s, 0, "B000000004", "Sample", "$15", "Color: Blue, Number of Items: 2", "1");
+        if (!s.toString().equals("\n\nSample\n$15 | Qty 1\nColor: Blue, Number of Items: 2\nhttps://www.amazon.com/dp/B000000004"))
+            throw new AssertionError(s);
         try {
             ShoppingText.append(s, 0, "bad/link", "", "", "", "");
             throw new AssertionError();

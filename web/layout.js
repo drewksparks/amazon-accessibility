@@ -22,6 +22,9 @@
       box-sizing: border-box !important;
     }
     @media (max-width: 600px) {
+      ${card}[hidden], ${card} [data-family-part][hidden], ${card} [data-family-stack][hidden] {
+        display:none !important;
+      }
       ${card} {
         width: 100% !important;
         flex: 0 0 100% !important;
@@ -109,7 +112,10 @@
       result.querySelector('[data-cy="image-container"] img,.s-image-container img,.s-product-image-container img,[data-cy="image-recipe"] img,a[href*="/dp/"] img:not(.a-icon)');
     const parts = new Map();
     let split;
-    if (image && title && image.closest(card) === result && title.closest(card) === result &&
+    const hidden = '[hidden],[aria-hidden=true],.aok-hidden';
+    const outside = result.parentElement?.closest(hidden);
+    if (image && title && image.closest(hidden) === outside && title.closest(hidden) === outside &&
+        image.closest(card) === result && title.closest(card) === result &&
         !image.contains(title) && !title.contains(image)) {
       split = image.parentElement;
       while (!split.contains(title)) split = split.parentElement;
@@ -135,6 +141,8 @@
     if (!narrow.matches) return;
     const dirty = new Set();
     for (const record of records) {
+      if (record.type === 'attributes' && record.attributeName === 'class' &&
+          !record.target.matches(card + ',img,[data-family-part],[data-family-stack]')) continue;
       const host = record.target.closest(card);
       if (host) dirty.add(host);
       for (const node of record.addedNodes) {
@@ -145,7 +153,7 @@
     }
     dirty.forEach(stack);
   }).observe(document.documentElement,{subtree:true,childList:true,attributes:true,
-    attributeFilter:['data-component-type','data-asin','data-cy']});
+    attributeFilter:['data-component-type','data-asin','data-cy','hidden','aria-hidden','class']});
 
   // A product can open in another native screen or leave this page cached.
   // Let normal scroll restoration win. Keep one tap in this document only.
