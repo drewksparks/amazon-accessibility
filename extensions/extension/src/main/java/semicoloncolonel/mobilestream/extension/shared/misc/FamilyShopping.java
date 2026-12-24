@@ -34,12 +34,12 @@ public final class FamilyShopping {
     }
 
     public static void layout(WebView view) {
-        if (origin(view) != null) view.evaluateJavascript(Scripts.LAYOUT, null);
+        if (origin(view) != null) view.evaluateJavascript(ShoppingOptions.configure(preferences(view.getContext()), Scripts.LAYOUT), null);
     }
 
     public static void simple(WebView view) {
-        if (origin(view) == null) return;
-        view.evaluateJavascript(Scripts.SIMPLE, null);
+        if (origin(view) == null || !ShoppingOptions.enabled(preferences(view.getContext()), "simple")) return;
+        view.evaluateJavascript(ShoppingOptions.configure(preferences(view.getContext()), Scripts.SIMPLE), null);
         view.post(() -> watchHeader(view));
     }
 
@@ -287,7 +287,7 @@ public final class FamilyShopping {
     public static void share(WebView view) {
         Uri site = origin(view);
         if (site == null || android.os.Build.VERSION.SDK_INT < 23) return;
-        view.evaluateJavascript(Scripts.SHARE, result -> {
+        view.evaluateJavascript(ShoppingOptions.configure(preferences(view.getContext()), Scripts.SHARE), result -> {
             if (!"true".equals(result) || !site.equals(origin(view))) return;
             Object attempt = new Object();
             CONNECTIONS.put(view, attempt);
@@ -332,13 +332,13 @@ public final class FamilyShopping {
         }, 1500L);
     }
 
-    private static SharedPreferences preferences(Context context) {
+    static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences("family-shopping", Context.MODE_PRIVATE);
     }
 
     private static String displayName(SharedPreferences prefs) {
         // 0.3.0 saved only a number and always addressed Drew.
-        return prefs.getString("name", prefs.getString("recipient", "").isEmpty() ? "" : "Drew");
+        return prefs.getString("name", "Drew");
     }
 
     private static void sendLabel(WebMessagePort port, SharedPreferences prefs) {
@@ -351,9 +351,13 @@ public final class FamilyShopping {
 
     private static void handle(Activity activity, String request, WebMessagePort port) {
         SharedPreferences prefs = preferences(activity);
+        if ("options".equals(request)) {
+            ShoppingOptions.show(activity, prefs, () -> setup(activity, prefs, null, port));
+            return;
+        }
         boolean settings = "settings".equals(request);
         if ("check-item".equals(request)) {
-            Toast.makeText(activity, "Check your options and open the item again.", Toast.LENGTH_LONG).show();
+            Toast.makeText(activity, "This item may still be loading. Open it and check your choices, then try again.", Toast.LENGTH_LONG).show();
             return;
         }
         if ("check-cart".equals(request)) {
@@ -374,13 +378,13 @@ public final class FamilyShopping {
                 }
                 body = draftBody(payload);
             } catch (org.json.JSONException | IllegalArgumentException e) {
-                Toast.makeText(activity, "Unable to read the selection. Try fewer items or reload the page.",
+                Toast.makeText(activity, "I couldn’t read all the items. Try sharing one at a time.",
                         Toast.LENGTH_LONG).show();
                 return;
             }
         }
         if (settings || prefs.getString("recipient", "").isEmpty()) setup(activity, prefs, body, port);
-        else compose(activity, prefs.getString("recipient", ""), body);
+        else compose(activity, prefs.getString("recipient", ""), displayName(prefs), body);
     }
 
     private static String field(org.json.JSONObject row, String key, int max) {
@@ -396,7 +400,7 @@ public final class FamilyShopping {
         if (!cart && !"listing".equals(kind) && !"product".equals(kind)) throw new IllegalArgumentException();
         if (items.length() == 0 || (!cart && items.length() != 1)) throw new IllegalArgumentException();
         StringBuilder text = new StringBuilder(cart
-                ? "Can you look at these items in my cart?" : "What do you think of this?");
+                ? "can you look at these items in my cart?" : "what do you think of this?");
         for (int n = 0; n < items.length(); n++) {
             org.json.JSONObject row = items.getJSONObject(n);
             String id = row.getString("id");
@@ -431,7 +435,7 @@ public final class FamilyShopping {
         scroll.addView(fields);
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("Sharing settings")
-                .setMessage("The name appears on Amazon buttons. You send the text in Messages.")
+                .setMessage("Check the name and number. You review the text in Messages before sending.")
                 .setView(scroll).setNegativeButton("Cancel", null)
                 .setPositiveButton(body == null ? "Save" : "Continue", null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
@@ -449,17 +453,17 @@ public final class FamilyShopping {
                     .putLong("revision", prefs.getLong("revision", 0L) + 1L).apply();
             dialog.dismiss();
             sendLabel(port, prefs);
-            if (body != null) compose(activity, value, body);
+            if (body != null) compose(activity, value, label, body);
         });
     }
 
-    private static void compose(Activity activity, String number, String body) {
+    private static void compose(Activity activity, String number, String label, String body) {
         Intent draft = new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null));
-        draft.putExtra("sms_body", body);
+        draft.putExtra("sms_body", label + ", " + body);
         try {
             activity.startActivity(draft);
         } catch (android.content.ActivityNotFoundException | SecurityException e) {
-            Toast.makeText(activity, "Could not open Messages", Toast.LENGTH_LONG).show();
+            Toast.makeText(activity, "Messages didn’t open. Check your texting app, then try again.", Toast.LENGTH_LONG).show();
         }
     }
 }

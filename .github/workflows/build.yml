@@ -35,3 +35,26 @@ jobs:
           name: amazon-accessibility
           path: patches/build/libs/patches-*.mpp
           if-no-files-found: error
+  webview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable hardware acceleration on the disposable runner
+        run: sudo setfacl -m u:"$USER":rw /dev/kvm
+      - name: Check accessible sharing, Back and rotation at maximum font scale
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash tests/android/run.sh

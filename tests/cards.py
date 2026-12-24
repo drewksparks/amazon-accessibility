@@ -160,12 +160,15 @@ with sync_playwright() as p:
     for width in (260, 280, 320, 344, 412):
         page.set_viewport_size(dict(width=width, height=800))
         first, second = rows.all()
-        assert second.bounding_box()['y'] >= first.bounding_box()['y'] + first.bounding_box()['height']
+        # Read both sides in the same frame. Chromium can adjust the scroll
+        # anchor between separate Playwright calls after a resize.
+        assert rows.evaluate_all('([a,b])=>b.getBoundingClientRect().top>=a.getBoundingClientRect().bottom')
         for row in (first, second):
-            photo = row.locator('img').bounding_box()
-            name = row.locator('h2').bounding_box()
-            assert photo['y'] + photo['height'] <= name['y']
-            assert name['width'] >= 0.9 * page.locator('#insert').bounding_box()['width']
+            assert row.evaluate('''el=>{
+              const photo=el.querySelector('img').getBoundingClientRect();
+              const name=el.querySelector('h2').getBoundingClientRect();
+              return photo.bottom<=name.top && name.width>=0.9*el.parentElement.clientWidth;
+            }''')
             assert row.locator('h2').text_content() == title
         assert second.locator('.a-price').inner_text() == '$12.50'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

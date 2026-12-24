@@ -2,6 +2,8 @@
   if (!['https://www.amazon.com','https://amazon.com'].includes(location.origin)
       || window.familyShareInstalled || window.familySharePending) return false;
   const card = '[data-component-type="s-search-result"][data-asin]';
+  const off = new Set((window.document?.documentElement.getAttribute('data-family-off') || '').split(' '));
+  const guard = !off.has('guard');
   const valid = id => typeof id === 'string' && /^[A-Z0-9]{10}$/.test(id);
   const excluded = () => /^\/(?:gp\/(?:cart|buy)|cart|checkout)(?:\/|$)/.test(location.pathname);
   const productPath = () => location.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
@@ -143,6 +145,36 @@
     const qty = quantity(root,'product');
     return {options,qty};
   }
+  function explicitOptions(root) {
+    const values = new Set();
+    for (const opt of root.querySelectorAll('.sc-product-variation,.sc-product-variation-item,[data-selected-option],.s-variation-selected,[data-cy="variation-recipe"] [aria-checked=true]')) {
+      if (opt.querySelector('.sc-product-variation-item') || !visible(opt)) continue;
+      if (root.matches(card) && opt.closest(card) !== root) continue;
+      const value = clean(opt.getAttribute('data-selected-option') || opt.getAttribute('aria-label') || text(opt));
+      if (value && !/^(select|choose|see options)\b/i.test(value)) values.add(value);
+    }
+    return [...values];
+  }
+
+  // Use explicit page fields only. Leave the original full title and link untouched.
+  function summarize(host) {
+    const heading = first(host,['[data-cy="title-recipe"] h2','h2','[data-product-title]']);
+    const anchor = heading?.closest('a,button,[role=button]') || heading;
+    let note = host.querySelector('.family-options');
+    const values = explicitOptions(host);
+    if (!anchor || anchor.closest(card) !== host || anchor === host || !visible(anchor) ||
+        !values.length || values.length > 4 || values.join(' ').length > 120) {
+      note?.remove();
+      return;
+    }
+    if (!note) {
+      note = document.createElement('div');
+      note.className = 'family-options';
+    }
+    const line = values.join(' · ');
+    if (note.textContent !== line) note.textContent = line;
+    if (anchor.nextElementSibling !== note) anchor.after(note);
+  }
   function item(root,kind) {
     const product = kind === 'product';
     if (product) root = productRoot();
@@ -161,13 +193,7 @@
       options = chosen.options.join(', ');
       qty = chosen.qty;
     } else {
-      const values = new Set();
-      for (const opt of root.querySelectorAll('.sc-product-variation,.sc-product-variation-item,[data-selected-option],.s-variation-selected,[data-cy="variation-recipe"] [aria-checked=true]')) {
-        if (opt.querySelector('.sc-product-variation-item') || !visible(opt)) continue;
-        const value = clean(opt.getAttribute('data-selected-option') || opt.getAttribute('aria-label') || text(opt));
-        if (value && !/^(select|choose|see options)\b/i.test(value)) values.add(value);
-      }
-      options = [...values].join(', ');
+      options = explicitOptions(root).join(', ');
       qty = quantity(root,kind);
     }
     if (options.length > 300) return null;
@@ -211,11 +237,22 @@
       'overflow-wrap:anywhere;border-radius:16px;touch-action:manipulation}' +
       '.family-share:focus-visible{outline:3px solid #006699;outline-offset:2px}';
     style.textContent += `
+      .family-share[data-hint]::after {
+        display:block;content:attr(data-hint);font:normal max(16px,.75rem)/1.25 sans-serif;margin-top:4px
+      }
+      html:not([data-family-off~="contrast"]) .family-share {
+        background:#08365a!important;color:white!important;border-color:#05243c!important
+      }
+      .family-share:disabled {opacity:.8}
+      .family-options {
+        font:600 max(18px,.9rem)/1.35 sans-serif;color:#123b58;background:#edf6fc;
+        padding:4px 8px;margin:4px 0;overflow-wrap:anywhere;white-space:normal;box-sizing:border-box
+      }
       .family-status {display:block;box-sizing:border-box;width:100%;padding:8px 10px;
         background:#eff6fa;color:#143f63;font:inherit;line-height:1.35;overflow-wrap:anywhere;white-space:normal}
       .family-settings {overflow-wrap:anywhere;display:block;min-height:48px;max-width:100%;margin:8px auto;padding:8px 16px;
         background:white;color:#143f63;border:2px solid #143f63;border-radius:12px;font:inherit;white-space:normal}
-      [data-family-cart] :is(#sc-saved-cart,#sc-saved-for-later,#sc-recommendations,#sc-cart-recommendations,
+      [data-family-cart]:not([data-family-off~="promos"]) :is(#sc-saved-cart,#sc-saved-for-later,#sc-recommendations,#sc-cart-recommendations,
         #sc-upsell,#sc-attach-warranty,#sc-gift-wrap,#sc-gift-option,#sc-cart-upsell,#sc-buy-box-gift-checkbox,
         .sc-list-item-save-for-later,.sc-action-save-for-later,.sc-action-share,.sc-action-compare,
         .sc-product-gift-wrap,.sc-product-delivery-promise-upsell,.sc-product-promo,.sc-product-coupon,
@@ -234,9 +271,21 @@
     function label(kind) {
       if (!port) return unavailable ? 'Reload the page to share' : 'Connecting…';
       if (kind === 'settings') return 'Sharing settings';
-      if (kind === 'cart') return recipient ? 'Send Cart to '+recipient : 'Share cart';
-      if (kind === 'product') return recipient ? 'Ask '+recipient : 'Share product';
+      if (kind === 'options') return 'Shopping settings';
+      if (kind === 'cart') return recipient ? 'Send my cart to '+recipient : 'Share cart';
+      if (!recipient && kind === 'product') return 'Share product';
       return recipient ? 'Send to '+recipient : 'Share item';
+    }
+    function showLabel(btn) {
+      const kind = btn.dataset.familyKind;
+      const title = label(kind);
+      btn.disabled = !port;
+      btn.textContent = title;
+      btn.setAttribute('aria-label',title);
+      if (port && (kind === 'listing' || kind === 'product')) {
+        btn.dataset.hint = kind === 'listing' ? 'Review in Messages' : 'Review the text in Messages before sending.';
+        btn.setAttribute('aria-description',btn.dataset.hint);
+      }
     }
     // One tap can reach two controls when a page is relaid out. Coalesce
     // only identical requests. Never intercept ordinary Amazon controls.
@@ -251,15 +300,14 @@
     function makeButton(kind,host) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = kind === 'settings' ? 'family-settings' : 'family-share';
+      btn.className = kind === 'settings' || kind === 'options' ? 'family-settings' : 'family-share';
       btn.dataset.familyKind = kind;
-      btn.textContent = label(kind);
-      btn.disabled = !port;
+      showLabel(btn);
       btn.addEventListener('click',e => {
         e.preventDefault();
         e.stopImmediatePropagation();
         if (!e.isTrusted || !port) return;
-        if (kind === 'settings') return postOnce('settings');
+        if (kind === 'settings' || kind === 'options') return postOnce(kind);
         const cart = kind === 'cart';
         if (cart !== isCart() || (!cart && excluded())) return;
         const rows = cart ? selectedRows() : [];
@@ -288,11 +336,8 @@
     };
     updateButtons = () => {
       // These buttons can be detached when the recipient changes.
-      const buttons = new Set([spare,ask,settings,...cartButtons.values(),...document.querySelectorAll('[data-family-kind]')]);
-      for (const btn of buttons) {
-        btn.disabled = !port;
-        btn.textContent = label(btn.dataset.familyKind);
-      }
+      const buttons = new Set([spare,ask,settings,optionsButton,...cartButtons.values(),...document.querySelectorAll('[data-family-kind]')]);
+      buttons.forEach(showLabel);
     };
     // display:none alone leaves the default submitter active on Enter.
     // Track only the controls we disable and restore them on DOM reuse.
@@ -337,11 +382,30 @@
       else anchor.before(btn);
       if (focused) btn.focus({preventScroll:true});
     }
+    // Limit only repeated taps on the same explicit action. Repeated quantity
+    // increments, selection changes and ordinary navigation remain untouched.
+    const repeat = new WeakMap();
+    window.addEventListener('click',e=>{
+      if (!e.isTrusted) return;
+      const el = e.target.closest('#add-to-cart-button,.sc-action-delete button,.sc-action-delete input,' +
+        '.sc-action-undo button,.sc-action-undo a,[data-action="undo-delete"]');
+      if (!el || !visible(el) || guarded.has(el)) return;
+      const row = el.closest(cartRows);
+      const key = row ? JSON.stringify(rowKey(row)) : productId(productRoot());
+      if (!key) return;
+      const last = repeat.get(el);
+      const now = performance.now();
+      if (last && last.key === key && now-last.time < 800) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      } else repeat.set(el,{key,time:now});
+    },true);
     const rowKey = row=>[row.dataset.itemid,row.dataset.itemId,row.dataset.asin,
       row.dataset.asin ? '' : row.querySelector('a[href*="/dp/"],a[href*="/gp/product/"],a[href*="/gp/aw/d/"]')?.pathname];
     let lastSelection;
     const cartButtons = new Map();
     const settings = makeButton('settings');
+    const optionsButton = makeButton('options');
     const status = document.createElement('div');
     status.className = 'family-status';
     status.id = 'family-cart-status';
@@ -370,7 +434,7 @@
         cartButtons.delete(a);
       }
       for (const a of anchors) {
-        suppress(a);
+        if (guard) suppress(a);
         const btn = cartButtons.get(a) || makeButton('cart');
         // Even a hidden template can be the form's default submitter.
         // Guard it without inserting a second visible share action.
@@ -409,6 +473,8 @@
         const empty = document.querySelector('#sc-empty-cart,#sc-cart-column,#sc-cart-container');
         if (empty.nextElementSibling !== settings) empty.after(settings);
       } else settings.remove();
+      if (settings.isConnected) position(optionsButton,settings,true);
+      else optionsButton.remove();
     }
     const spare = makeButton('cart');
     const listings = new Map();
@@ -416,6 +482,7 @@
       let anchor, replace = false;
       if (enabled && host.isConnected && host.matches(card) && valid(host.dataset.asin) &&
           !host.closest('[hidden],[aria-hidden=true],.aok-hidden')) {
+        summarize(host);
         for (const el of host.querySelectorAll(controls + ',[data-action="add-to-cart"]')) {
           if (el.closest(card) !== host || el.classList.contains('family-share')) continue;
           const kind = action(el);
@@ -430,6 +497,7 @@
         anchor ||= host.querySelector('[data-cy="price-recipe"],.a-price:not(.a-text-price)')?.closest('.a-row,[data-cy="price-recipe"]');
         if (anchor?.parentElement.closest('a,button,[role=button]')) anchor = null;
       }
+      else host.querySelector('.family-options')?.remove();
       const old = listings.get(host);
       if (old && (old.anchor !== anchor || old.replace !== replace)) {
         release(old.anchor);
@@ -469,7 +537,7 @@
         }
       }
       for (const buy of buys) if (!next.has(buy)) release(buy);
-      for (const buy of next) suppress(buy);
+      if (guard) for (const buy of next) suppress(buy);
       buys = next;
       const anchor = primary || fallback;
       if (anchor) position(ask,anchor);
@@ -534,7 +602,7 @@
     }).observe(document.documentElement, {
       childList:true, characterData:true, subtree:true, attributes:true, attributeOldValue:true,
       attributeFilter:['data-asin','data-component-type','data-family-replaced','value','aria-label','aria-checked',
-        'checked','disabled','aria-disabled','data-selected','data-isselected','data-is-selected',
+        'checked','disabled','aria-disabled','data-selected-option','data-selected','data-isselected','data-is-selected',
         'data-removed','hidden','aria-hidden','class','style','id','name']
     });
     document.addEventListener('change',schedule,true);

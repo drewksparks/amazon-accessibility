@@ -70,7 +70,7 @@ with sync_playwright() as p:
     connect()  # first port arrived late
     assert ask.is_disabled()
     connect('family-port-retry-v1')
-    assert ask.inner_text() == 'Ask Example' and ask.is_enabled()
+    assert ask.get_attribute('aria-label') == 'Send to Example' and ask.is_enabled()
     assert page.evaluate('!window.familySharePending')
     page.locator('#quantity').press('Enter')
     purchase.evaluate("""el=>{
