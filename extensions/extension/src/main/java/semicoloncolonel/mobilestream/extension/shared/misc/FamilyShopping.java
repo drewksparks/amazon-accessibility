@@ -310,6 +310,7 @@ public final class FamilyShopping {
     }
 
     private static void connect(WebView view, Uri site, String key) {
+        NativeProductBar.waiting(view);
         WebMessagePort[] pair = view.createWebMessageChannel();
         WeakReference<WebView> owner = new WeakReference<>(view);
         pair[0].setWebMessageCallback(new WebMessagePort.WebMessageCallback() {

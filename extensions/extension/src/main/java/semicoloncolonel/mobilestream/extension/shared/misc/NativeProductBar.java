@@ -21,44 +21,52 @@ final class NativeProductBar implements ViewTreeObserver.OnPreDrawListener,
     private static final WeakHashMap<WebView, WeakReference<NativeProductBar>> BARS = new WeakHashMap<>();
     private final WebView web;
     private WebMessagePort port;
-    private final String path;
     private View original;
     private int accessibility;
     private Button send;
     private boolean pending;
     private long nextCheck;
 
-    private static String productPath(WebView web) {
-        if (FamilyShopping.origin(web) == null) return null;
+    private static boolean isProduct(WebView web) {
+        if (FamilyShopping.origin(web) == null) return false;
         String path = Uri.parse(web.getUrl()).getEncodedPath();
-        return path != null && path.matches(".*/(?:dp|gp/product|gp/aw/d)/[A-Z0-9]{10}(?:/.*)?") ? path : null;
+        return path != null && path.matches(".*/(?:dp|gp/product|gp/aw/d)/[A-Z0-9]{10}(?:/.*)?");
+    }
+
+    // A fresh document in a reused WebView must finish its own handshake.
+    static void waiting(WebView web) {
+        WeakReference<NativeProductBar> ref = BARS.get(web);
+        NativeProductBar bar = ref == null ? null : ref.get();
+        if (bar == null) return;
+        bar.port = null;
+        if (bar.send != null) bar.send.setEnabled(false);
     }
 
     static void watch(WebView web, WebMessagePort port) {
-        String path = productPath(web);
         WeakReference<NativeProductBar> ref = BARS.get(web);
         NativeProductBar old = ref == null ? null : ref.get();
+        if (!isProduct(web)) {
+            if (old != null) old.stop();
+            return;
+        }
         // Guard the button during connection retries. A duplicate page
-        // callback must not discard an already working message channel.
-        if (old != null && old.path.equals(path)) {
+        // callback or an in-page variant URL change keeps the same port.
+        if (old != null) {
             if (port != null) {
                 old.port = port;
                 if (web.isAttachedToWindow()) old.onPreDraw();
             }
             return;
         }
-        if (old != null) old.stop();
-        if (path == null) return;
-        NativeProductBar bar = new NativeProductBar(web, port, path);
+        NativeProductBar bar = new NativeProductBar(web, port);
         BARS.put(web, new WeakReference<>(bar));
         web.addOnAttachStateChangeListener(bar);
         if (web.isAttachedToWindow()) bar.onViewAttachedToWindow(web);
     }
 
-    private NativeProductBar(WebView web, WebMessagePort port, String path) {
+    private NativeProductBar(WebView web, WebMessagePort port) {
         this.web = web;
         this.port = port;
-        this.path = path;
     }
 
     @Override public void onViewAttachedToWindow(View v) {
@@ -122,7 +130,7 @@ final class NativeProductBar implements ViewTreeObserver.OnPreDrawListener,
     @Override public void run() {
         pending = false;
         nextCheck = android.os.SystemClock.uptimeMillis() + 100L;
-        if (!path.equals(productPath(web))) {
+        if (!isProduct(web)) {
             stop();
             return;
         }
@@ -144,7 +152,7 @@ final class NativeProductBar implements ViewTreeObserver.OnPreDrawListener,
             send.setPadding(4, 0, 4, 0);
             send.setOnClickListener(v -> {
                 if (port == null || !web.isShown() || original == null || !original.isShown() || !addToCart(original)
-                        || !path.equals(productPath(web))) return;
+                        || !isProduct(web)) return;
                 try {
                     port.postMessage(new WebMessage("tap-product"));
                 } catch (IllegalStateException closed) {

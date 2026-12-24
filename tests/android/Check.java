@@ -80,7 +80,8 @@ public final class Check extends Instrumentation {
             String expected = "Sample\n$15.09\nSize: 2 Pack\nQuantity: 1"
                     + "\nhttps://www.amazon.com/dp/B000000001";
             if (app.count != 1 || !expected.equals(app.draft)) throw new AssertionError("Draft " + app.draft);
-            js("document.querySelector('#quantity').value='2';scrollTo(0,document.body.scrollHeight)");
+            js("history.replaceState(null,'','/dp/B000000002');"
+                    + "document.querySelector('#quantity').value='2';scrollTo(0,document.body.scrollHeight)");
             runOnMainSync(app::showBar);
             for (int i = 0; i < 50 && app.bar.isEnabled(); i++) SystemClock.sleep(100);
             if (app.bar.isEnabled()) throw new AssertionError("Native cart still enabled");
@@ -91,7 +92,8 @@ public final class Check extends Instrumentation {
                     top.performClick();
             });
             for (int i = 0; i < 50 && app.count == 1; i++) SystemClock.sleep(200);
-            if (app.cart || app.count != 2 || !expected.replace("Quantity: 1", "Quantity: 2").equals(app.draft))
+            String changed = expected.replace("Quantity: 1", "Quantity: 2").replace("B000000001", "B000000002");
+            if (app.cart || app.count != 2 || !changed.equals(app.draft))
                 throw new AssertionError("Native bar draft " + app.draft);
             runOnMainSync(() -> app.bar.setText("Keep shopping"));
             for (int i = 0; i < 50 && !app.bar.isEnabled(); i++) SystemClock.sleep(100);
