@@ -301,7 +301,7 @@ jobs:
             +    }
             +}
             diff --git a/tests/listings.py b/tests/listings.py
-            index 3983886..c89f4d9 100644
+            index 3983886..408996a 100644
             --- a/tests/listings.py
             +++ b/tests/listings.py
             @@ -12,7 +12,7 @@ section > div{min-width:0}.a-button{display:block}button{max-width:100%}
@@ -357,7 +357,7 @@ jobs:
                      assert page.evaluate('[window.orders,window.cart]') == [0,1]
                      assert page.locator('.family-share').count() == 3
                      assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            @@ -148,6 +162,84 @@ with sync_playwright() as p:
+            @@ -148,6 +162,87 @@ with sync_playwright() as p:
                  inject()
                  assert not page.locator('.family-share').count()
                  assert page.locator('#add-to-cart-button').is_visible()
@@ -437,13 +437,16 @@ jobs:
             +    page.get_by_role('button',name='Send Cart to Alex').click()
             +    page.wait_for_function("messages.length===5")
             +    assert page.evaluate("messages[4].items") == [dict(id='B000000013',qty='',options='',price='',name='')]
+            +    page.evaluate("nativePort.postMessage('Taylor')")
+            +    page.get_by_role("button",name="Send Cart to Taylor").wait_for()
+            +    assert page.locator("[data-family-kind=cart]").count() == 1
             +    assert page.evaluate("window.orders") == 0
             +    print('Cart selection, quantity, settings, empty selection and checkout replacement passed')
                  page.goto('https://www.amazon.com.example.org/dp/B000000002')
                  assert not page.evaluate(share.rstrip().rstrip(';'))
                  for script in (layout,simple):
             diff --git a/web/share.js b/web/share.js
-            index c9d60b1..b740972 100644
+            index c9d60b1..a274e87 100644
             --- a/web/share.js
             +++ b/web/share.js
             @@ -24,6 +24,97 @@
@@ -544,7 +547,7 @@ jobs:
                function connect(event) {
                  if (event.source !== null || event.data !== 'family-port-v1' || !event.ports.length) return;
                  window.removeEventListener('message', connect);
-            @@ -35,9 +126,131 @@
+            @@ -35,9 +126,133 @@
                    'border:2px solid #092842;font:bold max(18px,1.1rem)/1.25 sans-serif;white-space:normal!important;' +
                    'overflow-wrap:anywhere;border-radius:16px;touch-action:manipulation}' +
                    '.family-share:focus-visible{outline:3px solid #006699;outline-offset:2px}';
@@ -600,6 +603,8 @@ jobs:
             +    port.onmessage = event => {
             +      if (typeof event.data !== 'string') return;
             +      recipient = clean(event.data).slice(0,32);
+            +      // The fallback can be detached when the recipient changes.
+            +      spare.textContent = label("cart");
             +      document.querySelectorAll('[data-family-kind]').forEach(btn=>{
             +        btn.textContent = label(btn.dataset.familyKind);
             +      });
@@ -676,7 +681,7 @@ jobs:
                    const wanted = new Map();
                    function place(el,host,replace) {
                      if (!el) return;
-            @@ -46,7 +259,7 @@
+            @@ -46,7 +261,7 @@
                      if (replace && anchor.querySelector('#add-to-cart-button,[name="submit.add-to-cart"]') && !host) return;
                      wanted.set(anchor,{host,replace});
                    }
@@ -685,7 +690,7 @@ jobs:
                      if (!valid(host.dataset.asin)) return;
                      let options;
                      for (const el of host.querySelectorAll(controls + ',[data-action="add-to-cart"]')) {
-            @@ -58,7 +271,7 @@
+            @@ -58,7 +273,7 @@
                      // Never append directly to the card. MShop layers its children over the picture.
                      place(options || host.querySelector('[data-cy="price-recipe"],.a-price:not(.a-text-price)')?.closest('.a-row,[data-cy="price-recipe"]'),host,false);
                    });
@@ -694,7 +699,7 @@ jobs:
                      const scope = document.querySelector('#dp, #dp-container') || document;
                      const buys = new Set();
                      let cart;
-            @@ -97,16 +310,7 @@
+            @@ -97,16 +312,7 @@
                        active.set(anchor,{host,replace,hideOnly});
                        continue;
                      }
@@ -712,7 +717,7 @@ jobs:
                      if (replace) anchor.setAttribute('data-family-replaced','');
                      if (host) anchor.after(button);
                      else anchor.before(button);
-            @@ -120,8 +324,9 @@
+            @@ -120,8 +326,9 @@
                    requestAnimationFrame(() => { pending = false; scan(); });
                  }
                  new MutationObserver(schedule).observe(document.documentElement, {
@@ -729,7 +734,7 @@ jobs:
           printf '%s' "$SHOPPING_PATCH" | git apply --index
           python3 generate.py
           git add -u extensions
-          test "$(git write-tree)" = "54b84a3bd1d70e607a7904de2f5c6df79f5ec893"
+          test "$(git write-tree)" = "58f535ee1e86ddf81acedfa650983cfea6fb9dbc"
           git diff --cached --binary -- . ':!.github' > "$RUNNER_TEMP/shopping.patch"
       - name: Verify individual and cart text
         run: |
@@ -772,7 +777,7 @@ jobs:
           git rm --cached .github/workflows/update-shopping.yml
           test "$(git write-tree)" = "b7932de46ff3d08b3cae247030adf7f3b8246149"
           git apply --index export/shopping.patch
-          test "$(git write-tree)" = "54b84a3bd1d70e607a7904de2f5c6df79f5ec893"
+          test "$(git write-tree)" = "58f535ee1e86ddf81acedfa650983cfea6fb9dbc"
           git add .github/workflows/update-shopping.yml
           cp export/patches-0.4.0.mpp .
           python3 - <<'PYTHON'
