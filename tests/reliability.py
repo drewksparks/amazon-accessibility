@@ -130,6 +130,21 @@ with sync_playwright() as p:
     page.wait_for_function("messages[0]==='check-item'")
     print('Visible selections, active offer, disclosure, delivery, reused promotion and ASIN checks passed')
 
+    for attr in ('hidden', 'aria-hidden=true', 'style="display:none"'):
+        load(cart, form + '<button ' + attr + ' name="proceedToRetailCheckout">Checkout</button>'
+             + '<div id="sc-active-cart">' + row + '<input name="quantity" value="1"></div></div></form>')
+        page.locator('input').press('Enter')
+        assert not page.evaluate('attempts.length'), attr
+        assert page.locator('.family-share:visible').count() == 1
+        assert draft()['qty'] == '1'
+    for originally_disabled in (False, True):
+        load(product, '<button id="buy-now-button" ' + ('disabled' if originally_disabled else '') + '>Buy now</button>' + add)
+        assert purchase.is_disabled()
+        purchase.evaluate("el=>{el.id='remove';el.textContent='Remove'}")
+        settle()
+        assert page.locator('#remove').is_visible()
+        assert page.locator('#remove').is_disabled() == originally_disabled
+
     load(cart, form + checkout + '<div id="sc-active-cart">' + row + """
       <span class="a-dropdown-prompt">2 Pack</span><input type="checkbox" name="activeItems" checked></div>
       <div class="sc-list-item" data-asin="B000000003" data-selected="false">

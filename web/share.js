@@ -20,7 +20,7 @@
   }
   const cartRoots = '#sc-active-cart,#activeCartViewForm,#sc-cart-list,[data-name="Active Items"],[data-active-cart]';
   const cartRows = '.sc-list-item[data-asin],.sc-list-item[data-itemid],[data-cart-item],[data-itemid][data-asin],[data-item-id][data-asin],.sc-list-item-content[data-asin]';
-  const skip = '#sc-recommendations,#sc-cart-recommendations,[data-name*="recommend" i],.sc-list-item-saved,#sc-saved-cart,#sc-saved-for-later,.sc-saved-item,[data-name="Saved for later" i],.a-carousel-card,[data-csa-c-slot-id*="recommend" i],.sc-list-item-removed,.sc-list-item-deleted,[data-removed="true"],[hidden],[aria-hidden="true"]';
+  const skip = '#sc-recommendations,#sc-cart-recommendations,[data-name*="recommend" i],.sc-list-item-saved,#sc-saved-cart,#sc-saved-for-later,.sc-saved-item,[data-name="Saved for later" i],.a-carousel-card,[data-csa-c-slot-id*="recommend" i],.sc-list-item-removed,.sc-list-item-deleted,[data-removed="true"]';
   const isCart = () => !/^\/(?:gp\/buy|checkout)(?:\/|$)/.test(location.pathname) &&
     (/^\/(?:gp\/(?:aw\/c|cart)|cart)(?:\/|$)/.test(location.pathname) || !!document.querySelector(cartRoots));
   const clean = s => String(s || '').replace(/\s+/g,' ').trim();
@@ -288,7 +288,7 @@
     };
     updateButtons = () => {
       // These buttons can be detached when the recipient changes.
-      const buttons = new Set([spare,ask,settings,...document.querySelectorAll('[data-family-kind]')]);
+      const buttons = new Set([spare,ask,settings,...cartButtons.values(),...document.querySelectorAll('[data-family-kind]')]);
       for (const btn of buttons) {
         btn.disabled = !port;
         btn.textContent = label(btn.dataset.familyKind);
@@ -372,7 +372,10 @@
       for (const a of anchors) {
         suppress(a);
         const btn = cartButtons.get(a) || makeButton('cart');
-        position(btn,a);
+        // Even a hidden template can be the form's default submitter.
+        // Guard it without inserting a second visible share action.
+        if (a.closest('[hidden],[aria-hidden=true],.aok-hidden') || a.style.display === 'none') btn.remove();
+        else position(btn,a);
         cartButtons.set(a,btn);
       }
       const selection = inCart ? selectedRows() : [];
@@ -523,7 +526,7 @@
         }
         if (r.attributeName === 'class' || r.attributeName === 'style') {
           if (!wasCart && !wasProduct && !host) continue;
-          if (wasCart && !target.closest(cartRoots+','+cartRows) && !target.querySelector(cartRoots+','+cartRows)) continue;
+          if (wasCart && !guarded.has(target) && !target.closest(cartRoots+','+cartRows) && !target.querySelector(cartRoots+','+cartRows)) continue;
         }
         refresh = true;
       }
