@@ -107,7 +107,9 @@ with sync_playwright() as p:
     assert updated['name']=='Updated item' and updated['id']=='B000000007'
     print('Delayed results, offline interruption and conflicting product links passed')
 
+    page.set_viewport_size(dict(width=260,height=680))
     load('/dp/B000000001',product)
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     assert send.is_visible() and 'before sending' in send.get_attribute('aria-description')
     for selector in ('#availability','#deliveryBlockMessage','.priceToPay'):
         assert page.locator(selector).is_visible()

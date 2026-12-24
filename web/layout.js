@@ -66,6 +66,12 @@
       box-sizing: border-box !important;
     }
     @media (max-width: 600px) {
+      /* A video without loaded metadata defaults to 300px. Keep the page
+         within the viewport without changing the original gallery controls. */
+      :is(#dp,#dp-container) :is(#imageBlock,#imageBlock_feature_div,#main-image-container,
+        #imageCarousel_feature_div,#image-block,[data-cy="promo-video"]) video:not(:fullscreen) {
+        max-width:100%!important;box-sizing:border-box
+      }
       ${card}[hidden], ${card} [data-family-part][hidden], ${card} [data-family-stack][hidden] {
         display:none !important;
       }
