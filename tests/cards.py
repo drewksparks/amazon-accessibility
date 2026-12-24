@@ -108,16 +108,19 @@ with sync_playwright() as p:
           const event = type=>dispatchEvent(new PageTransitionEvent(type,{persisted:true}));
           if (mode !== 'no-leave') event('pagehide');
           if (mode === 'recycled') el.dataset.asin='B000000012';
+          if (mode === 'redrawn') el.outerHTML=el.outerHTML;
           scrollTo(0,mode==='visible' ? scrollY-60 : 0);
           const position = scrollY;
           event('pageshow');
           if (mode === 'interrupt') dispatchEvent(new WheelEvent('wheel'));
           await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-          return mode==='restore' ? Math.abs(el.getBoundingClientRect().top-before)<2 : scrollY===position;
+          return mode==='restore'||mode==='redrawn' ?
+            Math.abs(document.querySelector('article').getBoundingClientRect().top-before)<2 : scrollY===position;
         }""",mode)
-    for mode in ('restore','visible','no-leave','interrupt','recycled'):
+    for mode in ('restore','visible','no-leave','interrupt','recycled','redrawn'):
+        result.evaluate("el=>el.dataset.asin='B000000006'")
         assert restore_case(mode), mode
-    result.evaluate("el=>el.dataset.asin='B000000006'")
+    assert result.locator('.family-share').count() == 1
     print('Return position, visible result, interaction and reused item checks passed')
 
     # Recycle the same result with the opposite source order and absolute columns.
@@ -160,12 +163,15 @@ with sync_playwright() as p:
     for width in (260, 280, 320, 344, 412):
         page.set_viewport_size(dict(width=width, height=800))
         first, second = rows.all()
-        assert second.bounding_box()['y'] >= first.bounding_box()['y'] + first.bounding_box()['height']
+        # Read both sides in the same frame. Chromium can adjust the scroll
+        # anchor between separate Playwright calls after a resize.
+        assert rows.evaluate_all('([a,b])=>b.getBoundingClientRect().top>=a.getBoundingClientRect().bottom')
         for row in (first, second):
-            photo = row.locator('img').bounding_box()
-            name = row.locator('h2').bounding_box()
-            assert photo['y'] + photo['height'] <= name['y']
-            assert name['width'] >= 0.9 * page.locator('#insert').bounding_box()['width']
+            assert row.evaluate('''el=>{
+              const photo=el.querySelector('img').getBoundingClientRect();
+              const name=el.querySelector('h2').getBoundingClientRect();
+              return photo.bottom<=name.top && name.width>=0.9*el.parentElement.clientWidth;
+            }''')
             assert row.locator('h2').text_content() == title
         assert second.locator('.a-price').inner_text() == '$12.50'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

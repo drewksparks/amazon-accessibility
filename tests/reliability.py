@@ -70,7 +70,7 @@ with sync_playwright() as p:
     connect()  # first port arrived late
     assert ask.is_disabled()
     connect('family-port-retry-v1')
-    assert ask.inner_text() == 'Ask Example' and ask.is_enabled()
+    assert ask.get_attribute('aria-label') == 'Send to Example' and ask.is_enabled()
     assert page.evaluate('!window.familySharePending')
     page.locator('#quantity').press('Enter')
     purchase.evaluate("""el=>{
@@ -182,7 +182,7 @@ with sync_playwright() as p:
     page.get_by_role('searchbox').fill('camera bags')
     assert page.locator('#clear').is_visible() and not page.locator('[aria-label="Camera search"]').is_visible()
     page.locator('main').evaluate("""main=>{
-      main.innerHTML=Array.from({length:100},(_,i)=>
+      main.innerHTML=Array.from({length:250},(_,i)=>
         '<article data-component-type="s-search-result" data-asin="B'+String(i).padStart(9,'0')+'">'+
         '<img class="s-image" alt="Sample"><h2>Sample</h2><span class="a-dropdown-prompt">2 Pack</span>'+
         '<button>Add to cart</button></article>').join('');
@@ -190,10 +190,10 @@ with sync_playwright() as p:
     }""")
     settle()
     first = page.locator('article').first
-    assert not first.is_visible() and page.locator('.family-share').count() == 99
+    assert not first.is_visible() and page.locator('.family-share').count() == 249
     first.evaluate('e=>e.hidden=false')
     settle()
-    assert first.is_visible() and page.locator('.family-share').count() == 100
+    assert first.is_visible() and page.locator('.family-share').count() == 250
     assert draft()['qty'] == '1'
     for width in (260, 280, 320, 344, 412):
         page.set_viewport_size(dict(width=width, height=700))

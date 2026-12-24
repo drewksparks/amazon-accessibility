@@ -5,6 +5,50 @@
   const style = document.createElement('style');
   style.id = 'family-layout';
   style.textContent = `
+    /* Emphasize Amazon's current prices without duplicating accessible text
+       or accidentally highlighting a crossed-out list price. */
+    :is(${card},#dp,#dp-container,#buybox,[data-family-cart]) :is(
+      .a-price:not(.a-text-price),.sc-product-price,#priceblock_ourprice,#priceblock_dealprice
+    ):not(del *,s *,.a-text-price *),
+    :is(${card},#dp,#dp-container,#buybox,[data-family-cart]) .a-price:not(.a-text-price) .a-price-whole:not(del *,s *) {
+      font-size:max(24px,1.15rem)!important;font-weight:700!important;
+      line-height:1.25!important;height:auto!important;max-width:100%;font-variant-numeric:tabular-nums;
+    }
+    :is(${card},#dp,#dp-container,#buybox,[data-family-cart]) .a-price:not(.a-text-price)
+      :is(.a-price-fraction,.a-price-symbol) {font-size:max(18px,.85rem)!important;top:auto!important}
+    :is(#availability,#availabilityInsideBuyBox_feature_div,#deliveryBlockMessage,
+      #mir-layout-DELIVERY_BLOCK-slot-PRIMARY_DELIVERY_MESSAGE_LARGE,
+      .sc-product-availability,.sc-product-delivery-promise,
+      ${card} [data-cy="delivery-recipe"],${card} [data-cy="availability-recipe"]) {
+      font-size:max(18px,1rem)!important;font-weight:600;line-height:1.4!important;
+      white-space:normal!important;overflow-wrap:anywhere;
+      padding-block:6px;max-height:none!important;height:auto!important;
+    }
+    :is(#availability,#deliveryBlockMessage,.sc-product-availability,
+      [data-cy="delivery-recipe"],[data-cy="availability-recipe"]) :is(.a-size-small,.a-size-base) {
+      font-size:inherit!important;line-height:inherit!important;white-space:normal!important
+    }
+    :is(#dp,#dp-container,#buybox,${card},[data-family-cart]) :is(
+      #add-to-cart-button,select[name="quantity"],#quantity,.sc-action-delete :is(button,input),
+      [data-a-selector="increment"],[data-a-selector="decrement"],.sc-item-selection-checkbox label,
+      [id^="variation_"] :is(select,button)) {
+      min-height:48px!important;min-width:min(48px,100%);max-width:100%;box-sizing:border-box;
+      touch-action:manipulation
+    }
+    :is(#dp,#dp-container,#buybox,[data-family-cart]) :is(
+      select#quantity,select[name="quantity"],[id^="variation_"] select) {
+      font-size:max(18px,1rem)!important;line-height:1.3!important;height:auto!important;
+    }
+    :is(#dp,#dp-container,${card},[data-family-cart]) :is(a,button,input,select,[role=button]):focus-visible {
+      outline:3px solid #075985!important;outline-offset:2px;scroll-margin-block:72px
+    }
+    html:not([data-family-off~="motion"]) {scroll-behavior:auto!important}
+    html:not([data-family-off~="motion"]) :is(#dp,#dp-container,${card},#sc-active-cart,#gw-layout,
+      .family-browse-button,.family-share) :is(.a-carousel,.a-carousel-viewport,.a-expander-content,
+      .a-button,.s-image,.a-spinner-wrapper,[data-action="a-carousel-goto-page"]) {
+      transition-duration:.01ms!important;animation-duration:.01ms!important;
+      animation-iteration-count:1!important;scroll-behavior:auto!important
+    }
     #productTitle, #title_feature_div, #title,
     ${card} :is(h2, h2 a, h2 span, [data-cy="title-recipe"], .a-line-clamp-2, .a-line-clamp-3) {
       white-space: normal !important;
@@ -22,6 +66,12 @@
       box-sizing: border-box !important;
     }
     @media (max-width: 600px) {
+      /* A video without loaded metadata defaults to 300px. Keep the page
+         within the viewport without changing the original gallery controls. */
+      :is(#dp,#dp-container) :is(#imageBlock,#imageBlock_feature_div,#main-image-container,
+        #imageCarousel_feature_div,#image-block,[data-cy="promo-video"]) video:not(:fullscreen) {
+        max-width:100%!important;box-sizing:border-box
+      }
       ${card}[hidden], ${card} [data-family-part][hidden], ${card} [data-family-stack][hidden] {
         display:none !important;
       }
@@ -79,10 +129,13 @@
         overflow-wrap: anywhere !important;
       }
       ${card} img[data-family-part="photo"] {
-        height: clamp(144px, 64vw, 264px) !important;
+        height: clamp(168px, 76vw, 320px) !important;
         object-fit: contain !important;
         object-position: center !important;
         margin-block: 4px !important;
+      }
+      html[data-family-off~="photos"] ${card} img[data-family-part="photo"] {
+        height:clamp(120px,48vw,192px)!important;
       }
       ${card} [data-family-part="title"]:is(h2,[data-cy],[data-product-title]) {
         display: -webkit-box !important;
@@ -182,9 +235,18 @@
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       if (saved !== tap) return;
       forget();
-      if (document.hidden || !narrow.matches || location.href !== tap.url ||
-          !tap.result.isConnected || tap.result.dataset.asin !== tap.id) return;
-      const box = tap.result.getBoundingClientRect();
+      if (document.hidden || !narrow.matches || location.href !== tap.url) return;
+      let result = tap.result;
+      if (!result.isConnected) {
+        // A cached list can redraw while away. Only restore an unambiguous
+        // match and never jump to a different item in a reused card.
+        const matches = [...document.querySelectorAll(card)].filter(el=>
+          el.dataset.asin === tap.id && el.getClientRects().length);
+        if (matches.length !== 1) return;
+        result = matches[0];
+      }
+      if (result.dataset.asin !== tap.id) return;
+      const box = result.getBoundingClientRect();
       if (box.height && (box.bottom <= 0 || box.top >= innerHeight)) {
         window.scrollBy({top:box.top-tap.top,behavior:'instant'});
       }

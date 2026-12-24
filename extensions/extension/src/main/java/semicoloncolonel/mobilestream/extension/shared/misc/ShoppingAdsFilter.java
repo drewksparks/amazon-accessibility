@@ -130,7 +130,8 @@ public final class ShoppingAdsFilter {
     /** Amazon: hides sponsored products on the page the app's web view is showing. */
     public static void hideAmazonSponsored(android.webkit.WebView webView) {
         try {
-            if (FamilyShopping.origin(webView) != null) {
+            if (FamilyShopping.origin(webView) != null &&
+                    ShoppingOptions.enabled(FamilyShopping.preferences(webView.getContext()), "sponsored")) {
                 webView.evaluateJavascript(HIDE_AMAZON_SPONSORED, null);
             }
         } catch (Throwable t) {

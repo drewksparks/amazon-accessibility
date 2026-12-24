@@ -61,7 +61,13 @@ with sync_playwright() as p:
     open_fixture('/dp/B000000010')
     launch = page.get_by_role('button',name='View photos')
     launch.wait_for()
-    assert page.locator('#imageBlock + #family-preview').is_visible()
+    assert page.locator('#productDescription').is_visible()
+    assert not page.locator('#family-preview').count()
+    page.locator('#productDescription').evaluate("""e=>e.insertAdjacentHTML(
+      'beforebegin','<div class="a-price">$20</div>')""")
+    page.locator('#imageBlock + #family-preview').wait_for()
+    page.locator('.a-price').evaluate('e=>e.remove()')
+    page.locator('#family-preview').wait_for(state='detached')
     assert page.locator('#original').is_visible() and launch.count() == 1
     launch.click()
     dialog = page.get_by_role('dialog')

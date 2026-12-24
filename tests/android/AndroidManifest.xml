@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.shopping.fixture">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
+    <application android:enableOnBackInvokedCallback="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
+        <activity android:name=".Fixture" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
+    </application>
+    <instrumentation android:name=".Check" android:targetPackage="local.shopping.fixture" />
+</manifest>

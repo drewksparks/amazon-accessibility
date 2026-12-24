@@ -87,9 +87,9 @@ with sync_playwright() as p:
         assert page.get_by_text('See options').is_visible()
         assert page.get_by_role('button',name='Share product').is_visible()
         page.evaluate("nativePort.postMessage('Drew')")
-        page.get_by_role('button',name='Ask Drew').wait_for()
-        send = page.get_by_role('button',name='Send to Drew')
-        ask = page.get_by_role('button',name='Ask Drew')
+        page.locator('#dp').get_by_role('button',name='Send to Drew').wait_for()
+        send = page.locator('section').get_by_role('button',name='Send to Drew')
+        ask = page.locator('#dp').get_by_role('button',name='Send to Drew')
         assert send.count() == 2 and ask.count() == 1
         assert ask.evaluate("el => el.nextElementSibling.id === 'add-to-cart-button'")
         assert page.locator('#imageBlock_feature_div + #family-preview').inner_text() == 'Sample description.'
@@ -202,7 +202,7 @@ with sync_playwright() as p:
     """
     page.evaluate("(html)=>{document.body.innerHTML=html;window.orders=0}",cart)
     page.get_by_text('Sharing settings',exact=True).wait_for()
-    share_cart = page.get_by_role('button',name='Send Cart to Drew')
+    share_cart = page.get_by_role('button',name='Send my cart to Drew')
     status = page.locator('#family-cart-status')
     page.wait_for_function("document.querySelector('#family-cart-status')?.textContent.startsWith('2 products selected')")
     assert share_cart.count() == 2
@@ -231,9 +231,9 @@ with sync_playwright() as p:
     page.get_by_text('Sharing settings',exact=True).dblclick()
     page.wait_for_function("messages[2] === 'settings'")
     page.evaluate("nativePort.postMessage('Alex')")
-    page.get_by_role('button',name='Send Cart to Alex').first.wait_for()
+    page.get_by_role('button',name='Send my cart to Alex').first.wait_for()
     page.locator('input[name=activeItems]').first.uncheck()
-    page.get_by_role('button',name='Send Cart to Alex').first.click()
+    page.get_by_role('button',name='Send my cart to Alex').first.click()
     page.wait_for_function("messages[3] === 'check-cart'")
     assert page.evaluate('window.orders') == 0
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -243,11 +243,11 @@ with sync_playwright() as p:
       document.querySelector('[role=checkbox]').setAttribute('aria-checked','true');
     }""")
     page.wait_for_function("document.querySelectorAll('[data-family-kind=cart]').length===1")
-    page.get_by_role('button',name='Send Cart to Alex').click()
+    page.get_by_role('button',name='Send my cart to Alex').click()
     page.wait_for_function("messages.length===5")
     assert page.evaluate("messages[4].items") == [dict(id='B000000013',qty='',options='',price='',name='')]
     page.evaluate("nativePort.postMessage('Taylor')")
-    page.get_by_role("button",name="Send Cart to Taylor").wait_for()
+    page.get_by_role("button",name="Send my cart to Taylor").wait_for()
     assert page.locator("[data-family-kind=cart]").count() == 1
     assert page.evaluate("window.orders") == 0
     print('Cart selection, quantity, settings, empty selection and checkout replacement passed')
@@ -262,5 +262,5 @@ with sync_playwright() as p:
 # Keep a single test command for existing builds and pull requests.
 if __name__ == '__main__':
     import runpy
-    for suite in ('cards', 'details', 'browse', 'ads', 'reliability'):
+    for suite in ('cards', 'details', 'browse', 'ads', 'reliability', 'comfort'):
         runpy.run_path(str(Path(__file__).with_name(suite + '.py')), run_name='__main__')

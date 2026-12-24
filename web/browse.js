@@ -5,7 +5,8 @@
       || document.getElementById('family-browse')) return;
   const home = () => /^\/(?:ref=[^/]*|gp\/(?:aw\/(?:h|home)|homepage)|gateway)?\/?$/.test(location.pathname);
   const product = () => /\/(?:dp|gp\/product|gp\/aw\/d)\/[A-Z0-9]{10}(?:\/|$)/.test(location.pathname);
-  if (!home() && !product()) return;
+  const off = new Set((document.documentElement.dataset.familyOff || '').split(' '));
+  if (off.has('simple') || (!home() && !product())) return;
   const style = document.createElement('style');
   style.id = 'family-browse';
   style.textContent = `
@@ -15,6 +16,9 @@
       padding:8px 4px; margin:6px 0; border:2px solid #143f63; border-radius:12px;
       color:#143f63; background:#fff; font:600 max(18px,1rem)/1.25 sans-serif;
       white-space:normal; overflow-wrap:anywhere; touch-action:manipulation;
+    }
+    html:not([data-family-off~="contrast"]) .family-browse-button:not(:disabled) {
+      border:3px solid #08365a;color:#08365a;background:#fff
     }
     .family-browse-button:focus-visible {outline:3px solid #086ea3;outline-offset:1px}
     .family-browse-button:disabled {border-color:#ccc;color:#666;background:#eee}
@@ -53,7 +57,7 @@
   });
   function refreshHome() {
     const deals = new Set();
-    if (home()) {
+    if (home() && !off.has('promos')) {
       for (const heading of document.querySelectorAll('.a-cardui-header h2,.a-cardui-header h3,.a-cardui-header [role=heading],#gw-layout h2,#gw-content-grid h2,[data-cel-widget] h2')) {
         const label = heading.textContent.replace(/\s+/g,' ').trim();
         if (!/^(?:deals for you|items you may like|consider these items|selected for you|top deals|deals of the day|recommended for you|more items to consider|inspired by your browsing history)$/i.test(label)) continue;

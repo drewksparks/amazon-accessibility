@@ -2,6 +2,9 @@
   if (!['https://www.amazon.com','https://amazon.com'].includes(location.origin)
       || document.getElementById('family-simple')) return;
   if (/^\/(?:gp\/(?:cart|buy)|cart|checkout)(?:\/|$)/.test(location.pathname)) return;
+  const off = new Set((document.documentElement.dataset.familyOff || '').split(' '));
+  if (off.has('simple')) return;
+  const promos = !off.has('promos');
   const style = document.createElement('style');
   style.id = 'family-simple';
   style.textContent = `
@@ -9,34 +12,52 @@
       [aria-label="Share" i], [aria-label^="Share this" i], [aria-label="Like" i],
       [aria-label^="Add to list" i], [aria-label^="Add to wish list" i], [aria-label^="Save to list" i],
       [data-action="a-share"], [data-action="add-to-list"], [data-action="s-add-to-list"],
-      .a-icon-share, .s-social-proof-text, .s-product-insights, [data-cy="social-proof-recipe"],
-      [data-cy="installment-recipe"], .s-variation-expander, .s-image-overlay-heart,
+      .a-icon-share, .s-image-overlay-heart,
       [data-cy="rufus-recipe"], [data-action*="rufus" i]
     ),
     #share_feature_div,#socialShare_feature_div,#socialShare,#shareDPLink,#shareLink,
     #add-to-wishlist-button-group,#wishListMainButton,#add-to-wishlist-button,
     #addToList_feature_div,#wishlistButton_feature_div,#imageBlockVariations_feature_div .a-icon-heart,
     #rufus_feature_div,[id^="rufus"][id$="_feature_div" i],#askDPSearch_feature_div,
-    #askATFLink,#ask_feature_div,#dp-ads-center-promo_feature_div,#sims-consolidated-1_feature_div,
+    #askATFLink,#ask_feature_div,
+    ${promos ? `
+    [data-component-type="s-search-result"] :is(.s-social-proof-text,.s-product-insights,
+      [data-cy="social-proof-recipe"],[data-cy="installment-recipe"]),
+    #dp-ads-center-promo_feature_div,#sims-consolidated-1_feature_div,
     #productDetails_upsell_feature_div,#attachAccessoryInstallments_feature_div,
     #attach-warranty-pane,#attach-warranty-display,#warranty_feature_div,#protectionPlan_feature_div,
     #installmentCalculator_feature_div,#installmentPayment_feature_div,#monthlyPayments_feature_div,
     #paymentPlan_feature_div,#payOverTime_feature_div,#creditNewCustomer_feature_div,
     #primeDPUpsell_feature_div,#primeUpsell_feature_div,#giftCardUpsell_feature_div,
+    ` : ''}
     #nav-bottom-bar [aria-label="Menu" i],#nav-bottom-bar #nav-hamburger-menu,
     [role="tablist"][aria-label*="bottom" i] [aria-label="Menu" i] {display:none!important}
+    ${promos ? `
     #brandStoreLink,#brandStore_feature_div,
     #bylineInfo[href*="/stores/"],#bylineInfo_feature_div a[href*="/stores/"],
     #shipsFromSoldBy_feature_div,#tabular-buybox,#tabular_buybox,#merchant-info,#merchantInfoFeature_feature_div,
     #tabularBuybox_feature_div,#sims-fbt,#purchase-sims-feature,#purchase-sims-feature_div,
     #similarities_feature_div,#similaritiesWidget_feature_div,#frequentlyBoughtTogether_feature_div,
-    #customersAlsoBought_feature_div,#sp_detail,#sp_detail2,#sp_detail3,#sp_detail4,
+    #customersAlsoBought_feature_div,
     [id^="sims-consolidated-"],[id^="sims-fbt-"],[id^="sims-p13n-"],
     [id*="protectionPlan" i][id$="_feature_div"],[id*="warranty" i][id$="_feature_div"],
     [id*="installment" i][id$="_feature_div"],[id*="financing" i][id$="_feature_div"],
     #attach-warranty,#attach-warranty-section,#attach-warranty-feature-div,#attach-warranty-pane-container,
     #paymentPlans_feature_div,#monthlyPayment_feature_div,#buyNowPayLater_feature_div,
+    ` : ''}
     [data-family-muted] {display:none!important}
+    ${promos ? `
+    :is(#dp,#dp-container,[data-component-type="s-search-result"],#gw-layout)
+      :is(#dealCountdownTimer,#dealCountdownTimer_feature_div,.deal-countdown-timer,
+      [data-cy="deal-countdown-recipe"],[data-cy="deal-badge-recipe"],
+      #creditCardBanner,#floatingPromoBanner,#promotionalOverlay_feature_div,#recommendations_feature_div,
+      [data-cy="recommendations-recipe"],#sims-complementary_feature_div,#sims-consolidated-2_feature_div):not(:has(
+        input,select,.a-price,#quantity,#availability,#deliveryBlockMessage,#productTitle,
+        #add-to-cart-button,[role=alert],[role=switch],[id^="variation_"],[id^="sns" i],
+        .a-icon-star,.a-icon-star-small,[data-component-type="s-search-result"],
+        #customerReviews,#acrCustomerReviewText,[data-cy="reviews-block"],[aria-live]
+      )) {display:none!important}
+    ` : ''}
     /* Only hide a recurring alternative beside an explicitly selected one-time
        offer. CSS follows live input state even when a script changes it.
        Unknown, active and subscription-only offers retain their full terms. */
@@ -49,20 +70,22 @@
           input:checked,[aria-checked=true],[aria-expanded=true],.a-accordion-active,
           .family-share,#add-to-cart-button,#quantity,[name="submit.add-to-cart"]
         )) {display:none!important}
+    ${promos ? `
     :is(#dp,#dp-container) :is(#primeDPUpsell,#primeUpsell,#primeExclusiveUpsell_feature_div,
       #creditCardUpsell_feature_div,#creditCardMarketplace_feature_div,#points_feature_div,
       #giftCardBalance_feature_div,#giftOptions_feature_div,#addToRegistry_feature_div,
       #addToIdeaList_feature_div,#socialProofing_feature_div,#socialProofingAsinFaceout_feature_div,
       #purchase-sims-feature,#purchase-sims-feature_div,#sims-consolidated-1_feature_div,
-      #sponsoredProducts_feature_div,#sponsoredProducts2_feature_div,#product-comparison_feature_div,
+      #product-comparison_feature_div,
       #comparison_table_feature_div,#compareSimilarItems_feature_div,#sims-bundle_feature_div,
       #shopTheLook_feature_div,#brandStory_feature_div,#aplusBrandStory_feature_div,
       #customerQuestions_feature_div,#askFromAskWidget,#ask-btf_feature_div,
-      #reportAnIssue_feature_div,#tellAFriend_feature_div,#sponsoredBrands_feature_div,
+      #reportAnIssue_feature_div,#tellAFriend_feature_div,
       #dp-ads-endcap_feature_div,#dp-ads-center-promo_feature_div,#productAds_feature_div):not(:has(
         #productTitle,#add-to-cart-button,.family-share,#quantity,#twister,[id^="variation_"],
         [id^="snsAccordionRow" i],#buybox,#productDescription,#feature-bullets
       )) {display:none!important}
+    ` : ''}
     [data-family-subscription]:has(
       input[type=checkbox]:not(:checked):not(:indeterminate),
       [role=switch][aria-checked=false],[role=checkbox][aria-checked=false]
@@ -230,7 +253,13 @@
       || document.querySelector('#feature-bullets li:not(.aok-hidden) .a-list-item,#featurebullets_feature_div li,#topHighlights_feature_div li');
     let preview = document.getElementById('family-preview');
     const text = textOf(source);
-    if (!photo || !text || !document.querySelector('#productTitle') || photo.closest('a,button') ||
+    // Skip our excerpt when the original paragraph is already beside the
+    // photos. Ignore our own controls when deciding what comes next.
+    let next = photo?.nextElementSibling;
+    while (next?.matches('#family-preview,.family-browse-button')) next = next.nextElementSibling;
+    const adjacent = next?.matches('#productDescription,#productDescription_feature_div') &&
+      next.contains(source) && source.getClientRects().length && getComputedStyle(source).visibility === 'visible';
+    if (!photo || !text || adjacent || !document.querySelector('#productTitle') || photo.closest('a,button') ||
         !(photo.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING)) {
       preview?.remove();
       return;
@@ -252,8 +281,8 @@
   }
   function trim(el) {
     if (el.closest(recurring) || el.closest('[data-family-subscription],#family-selection')) return;
-    if ((!el.childElementCount || el.matches('h2,h3,h4,[role=heading],a,p,.a-row')) && el.closest(scope) && !el.closest('h1,#productTitle,select,.family-share')) simplify(el);
-    if (el.childElementCount || !el.closest(scope) || el.closest('h1,h2,.a-price,#productTitle,select,.family-share')) return;
+    if (promos && (!el.childElementCount || el.matches('h2,h3,h4,[role=heading],a,p,.a-row')) && el.closest(scope) && !el.closest('h1,#productTitle,select,.family-share')) simplify(el);
+    if (!promos || el.childElementCount || !el.closest(scope) || el.closest('h1,h2,.a-price,#productTitle,select,.family-share')) return;
     const text = (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g,' ').trim();
     if (text.length > 120) return;
     if (/^(?:[\d,.]+[km]?\+? bought in past month|share(?: this (?:product|item))?|like|add to (?:wish )?list|save to list|select plan|ask rufus|ask a question|compare with similar items)$/i.test(text)) {
@@ -265,6 +294,29 @@
     if (root.nodeType !== 1) return;
     if (root.matches(selectors)) trim(root);
     root.querySelectorAll(selectors).forEach(trim);
+  }
+  // Stop unsolicited playback only in positively identified ad media.
+  // Keep gallery controls, user-started playback and product demonstrations.
+  if (!off.has('motion')) {
+    const promotional = '.sbv-video-single-product,.sbv-ad-content-container,[data-ad-id],[data-cy="promo-video"]';
+    const protect = '#imageBlock,#imageBlock_feature_div,#main-image-container,#productDescription,#feature-bullets';
+    function quiet(video) {
+      if (!video.autoplay || !video.closest(promotional) || video.closest(protect)) return;
+      video.autoplay = false;
+      video.pause();
+    }
+    document.querySelectorAll('video[autoplay]').forEach(quiet);
+    document.addEventListener('play',e=>{ if (e.target instanceof HTMLVideoElement) quiet(e.target); },true);
+    new MutationObserver(records=>{
+      for (const r of records) {
+        if (r.type === 'attributes' && r.target instanceof HTMLVideoElement) quiet(r.target);
+        for (const node of r.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node instanceof HTMLVideoElement) quiet(node);
+          else node.querySelectorAll('video[autoplay]').forEach(quiet);
+        }
+      }
+    }).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['autoplay']});
   }
   updateSubscriptionCards();
   document.querySelectorAll(scope).forEach(clean);

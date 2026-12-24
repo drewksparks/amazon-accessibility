@@ -10,9 +10,10 @@ final class ShoppingText {
         text.append("\n\n");
         if (position > 0) text.append(position).append(". ");
         text.append(name.isEmpty() ? "Amazon item " + id : name);
-        text.append("\n").append(price.isEmpty() ? "Price unavailable" : price)
-                .append(" | Qty ").append(qty.isEmpty() ? "unknown" : qty);
-        if (!options.isEmpty()) text.append("\n").append(options);
-        text.append("\nhttps://www.amazon.com/dp/").append(id);
+        text.append("\n").append(price.isEmpty() ? "Price unavailable" : price);
+        // Separate explicitly labelled choices, keeping commas in option values.
+        if (!options.isEmpty()) text.append("\n").append(options.replaceAll(", (?=[^,:]{1,32}: )", "\n"));
+        text.append("\nQuantity: ").append(qty.isEmpty() ? "unknown" : qty);
+        text.append("\nView on Amazon\nhttps://www.amazon.com/dp/").append(id);
     }
 }

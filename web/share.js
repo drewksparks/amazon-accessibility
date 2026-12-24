@@ -2,6 +2,8 @@
   if (!['https://www.amazon.com','https://amazon.com'].includes(location.origin)
       || window.familyShareInstalled || window.familySharePending) return false;
   const card = '[data-component-type="s-search-result"][data-asin]';
+  const off = new Set((window.document?.documentElement.getAttribute('data-family-off') || '').split(' '));
+  const guard = !off.has('guard');
   const valid = id => typeof id === 'string' && /^[A-Z0-9]{10}$/.test(id);
   const excluded = () => /^\/(?:gp\/(?:cart|buy)|cart|checkout)(?:\/|$)/.test(location.pathname);
   const productPath = () => location.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
@@ -143,6 +145,41 @@
     const qty = quantity(root,'product');
     return {options,qty};
   }
+  function explicitOptions(root) {
+    const values = new Set();
+    for (const opt of root.querySelectorAll('.sc-product-variation,.sc-product-variation-item,[data-selected-option],.s-variation-selected,[data-cy="variation-recipe"] [aria-checked=true]')) {
+      if (opt.querySelector('.sc-product-variation-item') || !visible(opt)) continue;
+      if (root.matches(card) && opt.closest(card) !== root) continue;
+      const value = clean(opt.getAttribute('data-selected-option') || opt.getAttribute('aria-label') || text(opt));
+      if (value && !/^(select|choose|see options)\b/i.test(value)) values.add(value);
+    }
+    for (const [key,label] of [['selectedSize','Size'],['selectedColor','Color'],
+        ['selectedPackCount','Pack count'],['selectedModel','Model']]) {
+      const value = clean(root.dataset[key]);
+      if (value && value.length <= 80 && !values.has(value)) values.add(label+': '+value);
+    }
+    return [...values];
+  }
+
+  // Use explicit page fields only. Leave the original full title and link untouched.
+  function summarize(host,actionAnchor) {
+    const heading = first(host,['[data-cy="title-recipe"] h2','h2','[data-product-title]']);
+    const anchor = heading?.closest('a,button,[role=button]') || heading;
+    let note = [...host.querySelectorAll('.family-options')].find(el=>el.closest(card) === host);
+    const values = explicitOptions(host);
+    if (!anchor || anchor === actionAnchor || anchor.closest(card) !== host || anchor === host || !visible(anchor) ||
+        !values.length || values.length > 4 || values.join(' ').length > 120) {
+      note?.remove();
+      return;
+    }
+    if (!note) {
+      note = document.createElement('div');
+      note.className = 'family-options';
+    }
+    const line = values.join(' · ');
+    if (note.textContent !== line) note.textContent = line;
+    if (anchor.nextElementSibling !== note) anchor.after(note);
+  }
   function item(root,kind) {
     const product = kind === 'product';
     if (product) root = productRoot();
@@ -152,6 +189,16 @@
     const title = product ? [...root.querySelectorAll('#productTitle,#title h1,h1#title')].find(current) : first(root,[
       '.sc-product-title .a-truncate-full','.sc-product-title','.sc-product-link h2','.sc-product-title-text','.sc-product-link .a-truncate-full',
       '[data-cy="title-recipe"] h2','h2','[data-product-title]']);
+    // While a listing is being recycled, its title/photo can still link to
+    // the old item. Wait for the explicit product identifiers to agree.
+    if (kind === 'listing') {
+      const links = [title?.closest('a[href]'), title?.querySelector('a[href]'),
+        root.querySelector('img.s-image')?.closest('a[href]')];
+      for (const a of links) {
+        const linked = a?.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
+        if (linked && linked !== id) return null;
+      }
+    }
     const name = text(title) || clean(title?.getAttribute('aria-label') ||
       (!product && (link?.getAttribute('aria-label') || root.querySelector('img.s-image,img.sc-product-image')?.alt)));
     let options, qty;
@@ -161,13 +208,7 @@
       options = chosen.options.join(', ');
       qty = chosen.qty;
     } else {
-      const values = new Set();
-      for (const opt of root.querySelectorAll('.sc-product-variation,.sc-product-variation-item,[data-selected-option],.s-variation-selected,[data-cy="variation-recipe"] [aria-checked=true]')) {
-        if (opt.querySelector('.sc-product-variation-item') || !visible(opt)) continue;
-        const value = clean(opt.getAttribute('data-selected-option') || opt.getAttribute('aria-label') || text(opt));
-        if (value && !/^(select|choose|see options)\b/i.test(value)) values.add(value);
-      }
-      options = [...values].join(', ');
+      options = explicitOptions(root).join(', ');
       qty = quantity(root,kind);
     }
     if (options.length > 300) return null;
@@ -211,11 +252,35 @@
       'overflow-wrap:anywhere;border-radius:16px;touch-action:manipulation}' +
       '.family-share:focus-visible{outline:3px solid #006699;outline-offset:2px}';
     style.textContent += `
+      .family-share[data-hint]::after {
+        display:block;content:attr(data-hint);font:normal max(16px,.75rem)/1.25 sans-serif;margin-top:4px
+      }
+      html:not([data-family-off~="contrast"]) .family-share {
+        background:#08365a!important;color:white!important;border-color:#05243c!important
+      }
+      .family-share:disabled {opacity:.8}
+      .family-options {
+        font:600 max(18px,.9rem)/1.35 sans-serif;color:#123b58;background:#edf6fc;
+        padding:4px 8px;margin:4px 0;overflow-wrap:anywhere;white-space:normal;box-sizing:border-box
+      }
+      [data-family-cart] :is(.sc-action-undo,[data-action="undo-delete"],#sc-continue-shopping,
+        .sc-list-item-removed,.sc-list-item-deleted,.sc-continue-shopping)
+        :is(button,a,input[type=submit]), [data-family-cart] :is(button,a)[data-family-recovery] {
+        min-height:52px!important;min-width:52px;box-sizing:border-box;max-width:100%;
+        padding:8px 12px!important;white-space:normal!important;overflow-wrap:anywhere;
+        font-size:max(18px,1rem)!important;font-weight:700;touch-action:manipulation;
+      }
+      [data-family-cart] a[data-family-recovery] {
+        display:inline-flex;align-items:center;color:#08365a!important;background:#eff6fa;
+        border:2px solid #08365a;border-radius:12px;margin-block:6px;text-decoration:underline;
+      }
+      #family-previous {background:#fff4ce;color:#392907;padding:10px;font-size:max(18px,1rem);
+        white-space:pre-line;overflow-wrap:anywhere;margin:6px 0}
       .family-status {display:block;box-sizing:border-box;width:100%;padding:8px 10px;
         background:#eff6fa;color:#143f63;font:inherit;line-height:1.35;overflow-wrap:anywhere;white-space:normal}
       .family-settings {overflow-wrap:anywhere;display:block;min-height:48px;max-width:100%;margin:8px auto;padding:8px 16px;
         background:white;color:#143f63;border:2px solid #143f63;border-radius:12px;font:inherit;white-space:normal}
-      [data-family-cart] :is(#sc-saved-cart,#sc-saved-for-later,#sc-recommendations,#sc-cart-recommendations,
+      [data-family-cart]:not([data-family-off~="promos"]) :is(#sc-saved-cart,#sc-saved-for-later,#sc-recommendations,#sc-cart-recommendations,
         #sc-upsell,#sc-attach-warranty,#sc-gift-wrap,#sc-gift-option,#sc-cart-upsell,#sc-buy-box-gift-checkbox,
         .sc-list-item-save-for-later,.sc-action-save-for-later,.sc-action-share,.sc-action-compare,
         .sc-product-gift-wrap,.sc-product-delivery-promise-upsell,.sc-product-promo,.sc-product-coupon,
@@ -234,9 +299,21 @@
     function label(kind) {
       if (!port) return unavailable ? 'Reload the page to share' : 'Connecting…';
       if (kind === 'settings') return 'Sharing settings';
-      if (kind === 'cart') return recipient ? 'Send Cart to '+recipient : 'Share cart';
-      if (kind === 'product') return recipient ? 'Ask '+recipient : 'Share product';
+      if (kind === 'options') return 'Shopping settings';
+      if (kind === 'cart') return recipient ? 'Send my cart to '+recipient : 'Share cart';
+      if (!recipient && kind === 'product') return 'Share product';
       return recipient ? 'Send to '+recipient : 'Share item';
+    }
+    function showLabel(btn) {
+      const kind = btn.dataset.familyKind;
+      const title = label(kind);
+      btn.disabled = !port;
+      btn.textContent = title;
+      btn.setAttribute('aria-label',title);
+      if (port && (kind === 'listing' || kind === 'product')) {
+        btn.dataset.hint = kind === 'listing' ? 'Review in Messages' : 'Review the text in Messages before sending.';
+        btn.setAttribute('aria-description',btn.dataset.hint);
+      }
     }
     // One tap can reach two controls when a page is relaid out. Coalesce
     // only identical requests. Never intercept ordinary Amazon controls.
@@ -251,15 +328,27 @@
     function makeButton(kind,host) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = kind === 'settings' ? 'family-settings' : 'family-share';
+      btn.className = kind === 'settings' || kind === 'options' ? 'family-settings' : 'family-share';
       btn.dataset.familyKind = kind;
-      btn.textContent = label(kind);
-      btn.disabled = !port;
+      showLabel(btn);
       btn.addEventListener('click',e => {
         e.preventDefault();
         e.stopImmediatePropagation();
         if (!e.isTrusted || !port) return;
-        if (kind === 'settings') return postOnce('settings');
+        if (kind === 'settings' || kind === 'options') return postOnce(kind);
+        if (kind === 'product' && recheck()) {
+          const root = productRoot();
+          const key = JSON.stringify([productId(root),selection(root)]);
+          if (saved.review !== key) {
+            saved.review = key;
+            saved.time = performance.now();
+            previous.focus();
+            return;
+          }
+          if (performance.now()-saved.time < 1200) return;
+          saved = null;
+          previous.remove();
+        }
         const cart = kind === 'cart';
         if (cart !== isCart() || (!cart && excluded())) return;
         const rows = cart ? selectedRows() : [];
@@ -288,11 +377,8 @@
     };
     updateButtons = () => {
       // These buttons can be detached when the recipient changes.
-      const buttons = new Set([spare,ask,settings,...cartButtons.values(),...document.querySelectorAll('[data-family-kind]')]);
-      for (const btn of buttons) {
-        btn.disabled = !port;
-        btn.textContent = label(btn.dataset.familyKind);
-      }
+      const buttons = new Set([spare,ask,settings,optionsButton,...cartButtons.values(),...document.querySelectorAll('[data-family-kind]')]);
+      buttons.forEach(showLabel);
     };
     // display:none alone leaves the default submitter active on Enter.
     // Track only the controls we disable and restore them on DOM reuse.
@@ -337,20 +423,58 @@
       else anchor.before(btn);
       if (focused) btn.focus({preventScroll:true});
     }
+    // Limit only repeated taps on the same explicit action. Repeated quantity
+    // increments, selection changes and ordinary navigation remain untouched.
+    const repeat = new WeakMap();
+    window.addEventListener('click',e=>{
+      if (!e.isTrusted) return;
+      const el = e.target.closest('#add-to-cart-button,.sc-action-delete button,.sc-action-delete input,' +
+        '.sc-action-undo button,.sc-action-undo a,[data-action="undo-delete"],[data-family-recovery="undo"]');
+      if (!el || !visible(el) || guarded.has(el)) return;
+      const row = el.closest(cartRows + ',.sc-list-item-removed,.sc-list-item-deleted');
+      const key = row ? JSON.stringify(rowKey(row)) : productId(productRoot());
+      if (!key) return;
+      const last = repeat.get(el);
+      const now = performance.now();
+      if (last && last.key === key && now-last.time < 800) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      } else repeat.set(el,{key,time:now});
+    },true);
     const rowKey = row=>[row.dataset.itemid,row.dataset.itemId,row.dataset.asin,
       row.dataset.asin ? '' : row.querySelector('a[href*="/dp/"],a[href*="/gp/product/"],a[href*="/gp/aw/d/"]')?.pathname];
     let lastSelection;
     const cartButtons = new Map();
     const settings = makeButton('settings');
+    const optionsButton = makeButton('options');
     const status = document.createElement('div');
     status.className = 'family-status';
     status.id = 'family-cart-status';
     status.setAttribute('role','status');
     status.setAttribute('aria-atomic','true');
+    // Keep the original controls and event handlers. Never invent an undo
+    // request or navigate to a guessed URL after a deletion.
+    function recovery(inCart) {
+      for (const el of document.querySelectorAll('[data-family-recovery]')) {
+        if (!inCart || !/^(undo|undo delete|keep shopping|continue shopping)$/i.test(text(el)))
+          el.removeAttribute('data-family-recovery');
+      }
+      if (!inCart) return;
+      for (const el of document.querySelectorAll('.sc-action-undo :is(a,button),.sc-list-item-removed :is(a,button),.sc-list-item-deleted :is(a,button),[data-action="undo-delete"],a[href]')) {
+        if (el.closest('[hidden],[aria-hidden=true]') || el.hasAttribute('data-family-recovery')) continue;
+        if (/^undo( delete)?$/i.test(text(el)) && el.closest('.sc-action-undo,.sc-list-item-removed,.sc-list-item-deleted,[data-action="undo-delete"]')) {
+          el.dataset.familyRecovery = 'undo';
+        } else if (el.matches('a[href]') && el.origin === location.origin && /^(keep|continue) shopping$/i.test(text(el))) {
+          el.dataset.familyRecovery = 'continue';
+          if (!el.childElementCount && !el.hasAttribute('aria-label') && text(el) !== 'Keep shopping') el.textContent = 'Keep shopping';
+        }
+      }
+    }
     function scanCart() {
       const anchors = new Set();
       const inCart = isCart();
       document.documentElement.toggleAttribute('data-family-cart',inCart);
+      recovery(inCart);
       const root = inCart && document.querySelector(cartRoots);
       if (inCart) {
         for (const el of document.querySelectorAll('input[type=submit],button,a,[role=button],.a-button-text,[name="proceedToRetailCheckout"],#sc-buy-box-ptc-button,#sc-proceed-to-checkout-params-form [type=submit]')) {
@@ -370,7 +494,7 @@
         cartButtons.delete(a);
       }
       for (const a of anchors) {
-        suppress(a);
+        if (guard) suppress(a);
         const btn = cartButtons.get(a) || makeButton('cart');
         // Even a hidden template can be the form's default submitter.
         // Guard it without inserting a second visible share action.
@@ -409,10 +533,18 @@
         const empty = document.querySelector('#sc-empty-cart,#sc-cart-column,#sc-cart-container');
         if (empty.nextElementSibling !== settings) empty.after(settings);
       } else settings.remove();
+      if (settings.isConnected) position(optionsButton,settings,true);
+      else optionsButton.remove();
     }
     const spare = makeButton('cart');
     const listings = new Map();
     function scanListing(host,enabled) {
+      // Cloning a row copies button markup without the live click listener.
+      // Only keep the instance we created for this exact result.
+      const old = listings.get(host);
+      for (const btn of host.querySelectorAll('[data-family-kind="listing"]')) {
+        if (btn !== old?.button && btn.closest(card) === host) btn.remove();
+      }
       let anchor, replace = false;
       if (enabled && host.isConnected && host.matches(card) && valid(host.dataset.asin) &&
           !host.closest('[hidden],[aria-hidden=true],.aok-hidden')) {
@@ -429,8 +561,9 @@
         // MShop layers direct children of the result on top of its photo.
         anchor ||= host.querySelector('[data-cy="price-recipe"],.a-price:not(.a-text-price)')?.closest('.a-row,[data-cy="price-recipe"]');
         if (anchor?.parentElement.closest('a,button,[role=button]')) anchor = null;
+        summarize(host,anchor);
       }
-      const old = listings.get(host);
+      else host.querySelector('.family-options')?.remove();
       if (old && (old.anchor !== anchor || old.replace !== replace)) {
         release(old.anchor);
         old.button.remove();
@@ -445,6 +578,45 @@
 
     let buys = new Set();
     const ask = makeButton('product');
+    // Preserve the page's own selection on Back. Never click a swatch, edit a
+    // purchase form or silently share changed options after a cached return.
+    let saved;
+    const previous = document.createElement('div');
+    previous.id = 'family-previous';
+    previous.setAttribute('role','status');
+    previous.tabIndex = -1;
+    function remember() {
+      if (previous.isConnected || !ask.isConnected || !productPath()) return;
+      const root = productRoot();
+      const chosen = selection(root);
+      if (chosen && (chosen.options.length || chosen.qty)) {
+        saved = {url:location.href, id:productId(root), chosen:JSON.stringify(chosen),
+          lines:chosen.options.concat(chosen.qty ? ['Quantity: '+chosen.qty] : [])};
+      }
+    }
+    function recheck() {
+      if (!saved || saved.url !== location.href || !ask.isConnected) {
+        previous.remove();
+        return false;
+      }
+      const root = productRoot();
+      if (saved.id === productId(root) && saved.chosen === JSON.stringify(selection(root))) {
+        delete saved.review;
+        previous.remove();
+        return false;
+      }
+      const message = 'Your choices changed. Before, you picked:\n'+saved.lines.join('\n')+
+        '\nCheck this item. Tap Send again if everything looks right.';
+      if (previous.textContent !== message) previous.textContent = message;
+      const anchor = document.getElementById('family-selection') || ask;
+      if (anchor.previousElementSibling !== previous) anchor.before(previous);
+      return true;
+    }
+    window.addEventListener('pagehide',e=>{if (e.persisted) remember();});
+    document.addEventListener('visibilitychange',()=>{if (document.hidden) remember(); else schedule();});
+    document.addEventListener('change',e=>{
+      if (e.isTrusted && e.target.closest('#quantity,#buybox [name="quantity"],#twister,[id^="variation_"]')) saved = null;
+    },true);
     function scanProduct(enabled) {
       const next = new Set();
       let primary, fallback;
@@ -469,12 +641,14 @@
         }
       }
       for (const buy of buys) if (!next.has(buy)) release(buy);
-      for (const buy of next) suppress(buy);
+      if (guard) for (const buy of next) suppress(buy);
       buys = next;
       const anchor = primary || fallback;
       if (anchor) position(ask,anchor);
       else ask.remove();
       refreshSelection(ask);
+      if (!enabled || saved?.url !== location.href) saved = null;
+      recheck();
     }
 
     // Keep per-card work proportional to changed listings. Navigation and
@@ -534,7 +708,7 @@
     }).observe(document.documentElement, {
       childList:true, characterData:true, subtree:true, attributes:true, attributeOldValue:true,
       attributeFilter:['data-asin','data-component-type','data-family-replaced','value','aria-label','aria-checked',
-        'checked','disabled','aria-disabled','data-selected','data-isselected','data-is-selected',
+        'checked','disabled','aria-disabled','data-selected-option','data-selected-size','data-selected-color','data-selected-model','data-selected-pack-count','data-selected','data-isselected','data-is-selected',
         'data-removed','hidden','aria-hidden','class','style','id','name']
     });
     document.addEventListener('change',schedule,true);
