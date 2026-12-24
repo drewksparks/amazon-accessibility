@@ -116,6 +116,9 @@ with sync_playwright() as p:
         page.locator('#add-to-cart-button').click()
         page.evaluate("""() => {
           document.querySelector('#ASIN').value='B000000005';
+          document.querySelector('#quantity').innerHTML='<option>1</option>';
+          document.querySelector('#variation_color_name').insertAdjacentHTML('afterend',
+            '<div id="variation_number_of_items"><label>Number of Items:</label><span class="selection">2</span></div>');
           const card = document.querySelector('section');
           card.dataset.asin = 'B000000003';
           card.querySelector('form').innerHTML='<button>Add to Cart</button>';
@@ -127,6 +130,8 @@ with sync_playwright() as p:
         assert page.evaluate('messages[0].items[0].price') == '$13.45'
         assert page.evaluate('messages[0].items[0].name').startswith('Long example')
         assert page.evaluate('messages[2].items[0]') == dict(id='B000000002',name='Example product name for a narrow screen',price='$10',qty='3',options='Color: Red')
+        pack = page.evaluate('messages[4].items[0]')
+        assert pack['options'] == 'Color: Red, Number of Items: 2' and pack['qty'] == '1', pack
         assert page.evaluate('[window.orders,window.cart]') == [0,1]
         assert page.locator('.family-share').count() == 3
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -154,6 +159,9 @@ with sync_playwright() as p:
         for selector in ('#photo','#zoom','#cartlink','input[type=search]'):
             assert page.locator(selector).is_visible(), selector
         assert card.locator('.family-share').bounding_box()['height'] >= 52
+        search = page.get_by_role("searchbox")
+        search.fill("camera case")
+        assert search.input_value() == "camera case"
         after = card.locator('form').bounding_box()['height']
         print(width, 'synthetic form height', before, 'to', after)
         assert after < before

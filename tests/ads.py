@@ -18,7 +18,7 @@ with sync_playwright() as p:
     page = browser.new_page()
     page.set_default_timeout(4000)
     page.set_content("""
-       <main><p>Products</p>
+       <main style="font-size:32px"><p>Products</p>
          <div id="old"><div class="s-result-item AdHolder">Sponsored</div></div>
          <div id="mixed"><div class="s-result-item AdHolder">Ad</div><p>Original listing</p></div>
        </main>
@@ -27,11 +27,16 @@ with sync_playwright() as p:
     page.add_script_tag(content=script)
     assert page.locator('#msp-hide-sponsored').count() == 1
     assert not page.locator('#old').is_visible() and page.locator('#mixed p').is_visible()
+    page.set_viewport_size(dict(width=260, height=800))
+    page.locator('main').evaluate("m=>m.insertAdjacentHTML('afterend','<p id=next>Next result</p>')")
+    before = page.locator('#next').bounding_box()['y']
     page.locator('main').evaluate("""m=>m.insertAdjacentHTML('beforeend',
       '<section id="new" style="min-height:90px"><article class="s-result-item"><span class="puis-sponsored-label-text">Ad</span></article></section>')""")
     page.locator('#new').wait_for(state='hidden')
+    assert page.locator('#next').bounding_box()['y'] == before
     page.locator('#new').evaluate("box=>box.innerHTML='<p>Reused slot</p>'")
     page.locator('#new p').wait_for()
+    assert page.locator('#next').bounding_box()['y'] > before
     assert page.locator('#mixed p').is_visible()
     print('Initial ad, late ad, mixed and recycled container checks passed')
     browser.close()
