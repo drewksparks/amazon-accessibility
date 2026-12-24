@@ -12,6 +12,7 @@ public final class Fixture extends Activity {
     WebView web;
     volatile String draft;
     volatile int count;
+    volatile boolean back;
 
     @Override public void startActivity(Intent intent) {
         if (Intent.ACTION_SENDTO.equals(intent.getAction())) {
@@ -46,7 +47,9 @@ public final class Fixture extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        // The synthetic host handles a same-document detail route. The real
+        // Amazon app owns its native Back stack and needs separate validation.
+        back = true;
+        web.evaluateJavascript("history.back()", null);
     }
 }

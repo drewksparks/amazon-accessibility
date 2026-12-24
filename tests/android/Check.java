@@ -29,17 +29,24 @@ public final class Check extends Instrumentation {
             if ("true".equals(js(condition))) return;
             SystemClock.sleep(200);
         }
-        throw new AssertionError(condition);
+        throw new AssertionError(condition + " back=" + app.back +
+                " state=" + js("[location.hash,innerWidth,innerHeight,document.documentElement.scrollWidth,document.querySelector('.family-share')?.textContent]"));
+    }
+
+    private boolean clickSend(AccessibilityNodeInfo node) {
+        if (node == null) return false;
+        String label = node.getText() + " " + node.getContentDescription();
+        if (label.contains("Send to Drew") && node.isEnabled() && node.isClickable() &&
+                node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            if (clickSend(node.getChild(i))) return true;
+        }
+        return false;
     }
 
     private void activateSend(UiAutomation ui) {
         for (int i = 0; i < 50; i++) {
-            AccessibilityNodeInfo root = ui.getRootInActiveWindow();
-            if (root != null) {
-                for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("Send to Drew")) {
-                    if (node.isEnabled() && node.isClickable() && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
-                }
-            }
+            if (clickSend(ui.getRootInActiveWindow())) return;
             SystemClock.sleep(200);
         }
         throw new AssertionError("No accessible Send to Drew action");
@@ -60,6 +67,7 @@ public final class Check extends Instrumentation {
             expect("location.hash==='#detail'");
             sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
             expect("location.hash==='' && " + ready);
+            if (!app.back) throw new AssertionError("Native Back was not delivered");
             ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
             expect("innerWidth>innerHeight && " + ready);
             ui.setRotation(UiAutomation.ROTATION_FREEZE_0);

@@ -3,6 +3,10 @@ package semicoloncolonel.mobilestream.extension.shared.misc;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Toast;
 
 /** Device-local preferences. No phone number or browsing data enters the page configuration. */
@@ -35,14 +39,34 @@ final class ShoppingOptions {
     }
 
     static void show(Activity activity, SharedPreferences prefs, Runnable recipient) {
-        boolean[] selected = new boolean[KEYS.length];
-        for (int i = 0; i < KEYS.length; i++) selected[i] = enabled(prefs, KEYS[i]);
-        new AlertDialog.Builder(activity)
+        LinearLayout fields = new LinearLayout(activity);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        float density = activity.getResources().getDisplayMetrics().density;
+        int pad = Math.round(16 * density);
+        fields.setPadding(pad, 0, pad, 0);
+        CheckBox[] boxes = new CheckBox[KEYS.length];
+        for (int i = 0; i < KEYS.length; i++) {
+            CheckBox box = new CheckBox(activity);
+            box.setText(LABELS[i]);
+            box.setSingleLine(false);
+            box.setMinHeight(Math.round(52 * density));
+            box.setChecked(enabled(prefs, KEYS[i]));
+            fields.addView(box);
+            boxes[i] = box;
+        }
+        Button edit = new Button(activity);
+        edit.setText("Change recipient");
+        edit.setAllCaps(false);
+        fields.addView(edit);
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(fields);
+        AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("Shopping settings")
-                .setMultiChoiceItems(LABELS, selected, (dialog, index, value) -> selected[index] = value)
-                .setNeutralButton("Recipient", (dialog, which) -> recipient.run())
+                .setView(scroll)
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (dialog, which) -> {
+                .setPositiveButton("Save", (settings, which) -> {
+                    boolean[] selected = new boolean[boxes.length];
+                    for (int i = 0; i < boxes.length; i++) selected[i] = boxes[i].isChecked();
                     if (enabled(prefs, "guard") && !selected[KEYS.length - 1]) {
                         new AlertDialog.Builder(activity)
                                 .setTitle("Show purchase buttons?")
@@ -54,6 +78,10 @@ final class ShoppingOptions {
                         save(activity, prefs, selected);
                     }
                 }).show();
+        edit.setOnClickListener(button -> {
+            dialog.dismiss();
+            recipient.run();
+        });
     }
 
     private static void save(Activity activity, SharedPreferences prefs, boolean[] selected) {

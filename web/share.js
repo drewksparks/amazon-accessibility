@@ -153,6 +153,11 @@
       const value = clean(opt.getAttribute('data-selected-option') || opt.getAttribute('aria-label') || text(opt));
       if (value && !/^(select|choose|see options)\b/i.test(value)) values.add(value);
     }
+    for (const [key,label] of [['selectedSize','Size'],['selectedColor','Color'],
+        ['selectedPackCount','Pack count'],['selectedModel','Model']]) {
+      const value = clean(root.dataset[key]);
+      if (value && value.length <= 80 && !values.has(value)) values.add(label+': '+value);
+    }
     return [...values];
   }
 
@@ -160,7 +165,7 @@
   function summarize(host) {
     const heading = first(host,['[data-cy="title-recipe"] h2','h2','[data-product-title]']);
     const anchor = heading?.closest('a,button,[role=button]') || heading;
-    let note = host.querySelector('.family-options');
+    let note = [...host.querySelectorAll('.family-options')].find(el=>el.closest(card) === host);
     const values = explicitOptions(host);
     if (!anchor || anchor.closest(card) !== host || anchor === host || !visible(anchor) ||
         !values.length || values.length > 4 || values.join(' ').length > 120) {
@@ -248,6 +253,19 @@
         font:600 max(18px,.9rem)/1.35 sans-serif;color:#123b58;background:#edf6fc;
         padding:4px 8px;margin:4px 0;overflow-wrap:anywhere;white-space:normal;box-sizing:border-box
       }
+      [data-family-cart] :is(.sc-action-undo,[data-action="undo-delete"],#sc-continue-shopping,
+        .sc-list-item-removed,.sc-list-item-deleted,.sc-continue-shopping)
+        :is(button,a,input[type=submit]), [data-family-cart] :is(button,a)[data-family-recovery] {
+        min-height:52px!important;min-width:52px;box-sizing:border-box;max-width:100%;
+        padding:8px 12px!important;white-space:normal!important;overflow-wrap:anywhere;
+        font-size:max(18px,1rem)!important;font-weight:700;touch-action:manipulation;
+      }
+      [data-family-cart] a[data-family-recovery] {
+        display:inline-flex;align-items:center;color:#08365a!important;background:#eff6fa;
+        border:2px solid #08365a;border-radius:12px;margin-block:6px;text-decoration:underline;
+      }
+      #family-previous {background:#fff4ce;color:#392907;padding:10px;font-size:max(18px,1rem);
+        white-space:pre-line;overflow-wrap:anywhere;margin:6px 0}
       .family-status {display:block;box-sizing:border-box;width:100%;padding:8px 10px;
         background:#eff6fa;color:#143f63;font:inherit;line-height:1.35;overflow-wrap:anywhere;white-space:normal}
       .family-settings {overflow-wrap:anywhere;display:block;min-height:48px;max-width:100%;margin:8px auto;padding:8px 16px;
@@ -308,6 +326,19 @@
         e.stopImmediatePropagation();
         if (!e.isTrusted || !port) return;
         if (kind === 'settings' || kind === 'options') return postOnce(kind);
+        if (kind === 'product' && recheck()) {
+          const root = productRoot();
+          const key = JSON.stringify([productId(root),selection(root)]);
+          if (saved.review !== key) {
+            saved.review = key;
+            saved.time = performance.now();
+            previous.focus();
+            return;
+          }
+          if (performance.now()-saved.time < 1200) return;
+          saved = null;
+          previous.remove();
+        }
         const cart = kind === 'cart';
         if (cart !== isCart() || (!cart && excluded())) return;
         const rows = cart ? selectedRows() : [];
@@ -388,9 +419,9 @@
     window.addEventListener('click',e=>{
       if (!e.isTrusted) return;
       const el = e.target.closest('#add-to-cart-button,.sc-action-delete button,.sc-action-delete input,' +
-        '.sc-action-undo button,.sc-action-undo a,[data-action="undo-delete"]');
+        '.sc-action-undo button,.sc-action-undo a,[data-action="undo-delete"],[data-family-recovery="undo"]');
       if (!el || !visible(el) || guarded.has(el)) return;
-      const row = el.closest(cartRows);
+      const row = el.closest(cartRows + ',.sc-list-item-removed,.sc-list-item-deleted');
       const key = row ? JSON.stringify(rowKey(row)) : productId(productRoot());
       if (!key) return;
       const last = repeat.get(el);
@@ -411,10 +442,29 @@
     status.id = 'family-cart-status';
     status.setAttribute('role','status');
     status.setAttribute('aria-atomic','true');
+    // Keep the original controls and event handlers. Never invent an undo
+    // request or navigate to a guessed URL after a deletion.
+    function recovery(inCart) {
+      for (const el of document.querySelectorAll('[data-family-recovery]')) {
+        if (!inCart || !/^(undo|undo delete|keep shopping|continue shopping)$/i.test(text(el)))
+          el.removeAttribute('data-family-recovery');
+      }
+      if (!inCart) return;
+      for (const el of document.querySelectorAll('.sc-action-undo :is(a,button),.sc-list-item-removed :is(a,button),.sc-list-item-deleted :is(a,button),[data-action="undo-delete"],a[href]')) {
+        if (el.closest('[hidden],[aria-hidden=true]') || el.hasAttribute('data-family-recovery')) continue;
+        if (/^undo( delete)?$/i.test(text(el)) && el.closest('.sc-action-undo,.sc-list-item-removed,.sc-list-item-deleted,[data-action="undo-delete"]')) {
+          el.dataset.familyRecovery = 'undo';
+        } else if (el.matches('a[href]') && el.origin === location.origin && /^(keep|continue) shopping$/i.test(text(el))) {
+          el.dataset.familyRecovery = 'continue';
+          if (!el.childElementCount && !el.hasAttribute('aria-label') && text(el) !== 'Keep shopping') el.textContent = 'Keep shopping';
+        }
+      }
+    }
     function scanCart() {
       const anchors = new Set();
       const inCart = isCart();
       document.documentElement.toggleAttribute('data-family-cart',inCart);
+      recovery(inCart);
       const root = inCart && document.querySelector(cartRoots);
       if (inCart) {
         for (const el of document.querySelectorAll('input[type=submit],button,a,[role=button],.a-button-text,[name="proceedToRetailCheckout"],#sc-buy-box-ptc-button,#sc-proceed-to-checkout-params-form [type=submit]')) {
@@ -513,6 +563,44 @@
 
     let buys = new Set();
     const ask = makeButton('product');
+    // Preserve the page's own selection on Back. Never click a swatch, edit a
+    // purchase form or silently share changed options after a cached return.
+    let saved;
+    const previous = document.createElement('div');
+    previous.id = 'family-previous';
+    previous.setAttribute('role','status');
+    previous.tabIndex = -1;
+    function remember() {
+      if (previous.isConnected || !ask.isConnected || !productPath()) return;
+      const root = productRoot();
+      const chosen = selection(root);
+      if (chosen?.options.length) {
+        saved = {url:location.href, id:productId(root), chosen:JSON.stringify(chosen),
+          lines:chosen.options.concat(chosen.qty ? ['Quantity: '+chosen.qty] : [])};
+      }
+    }
+    function recheck() {
+      if (!saved || saved.url !== location.href || !ask.isConnected) {
+        previous.remove();
+        return false;
+      }
+      const root = productRoot();
+      if (saved.id === productId(root) && saved.chosen === JSON.stringify(selection(root))) {
+        previous.remove();
+        return false;
+      }
+      const message = 'Your choices changed. Before, you picked:\n'+saved.lines.join('\n')+
+        '\nCheck the current choices below. Tap Send again if they are right.';
+      if (previous.textContent !== message) previous.textContent = message;
+      const anchor = document.getElementById('family-selection') || ask;
+      if (anchor.previousElementSibling !== previous) anchor.before(previous);
+      return true;
+    }
+    window.addEventListener('pagehide',e=>{if (e.persisted) remember();});
+    document.addEventListener('visibilitychange',()=>{if (document.hidden) remember(); else schedule();});
+    document.addEventListener('change',e=>{
+      if (e.isTrusted && e.target.closest('#quantity,#buybox [name="quantity"],#twister,[id^="variation_"]')) saved = null;
+    },true);
     function scanProduct(enabled) {
       const next = new Set();
       let primary, fallback;
@@ -543,6 +631,8 @@
       if (anchor) position(ask,anchor);
       else ask.remove();
       refreshSelection(ask);
+      if (!enabled || saved?.url !== location.href) saved = null;
+      recheck();
     }
 
     // Keep per-card work proportional to changed listings. Navigation and
@@ -602,7 +692,7 @@
     }).observe(document.documentElement, {
       childList:true, characterData:true, subtree:true, attributes:true, attributeOldValue:true,
       attributeFilter:['data-asin','data-component-type','data-family-replaced','value','aria-label','aria-checked',
-        'checked','disabled','aria-disabled','data-selected-option','data-selected','data-isselected','data-is-selected',
+        'checked','disabled','aria-disabled','data-selected-option','data-selected-size','data-selected-color','data-selected-model','data-selected-pack-count','data-selected','data-isselected','data-is-selected',
         'data-removed','hidden','aria-hidden','class','style','id','name']
     });
     document.addEventListener('change',schedule,true);

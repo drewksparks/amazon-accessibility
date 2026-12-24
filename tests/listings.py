@@ -262,5 +262,5 @@ with sync_playwright() as p:
 # Keep a single test command for existing builds and pull requests.
 if __name__ == '__main__':
     import runpy
-    for suite in ('cards', 'details', 'browse', 'ads', 'reliability'):
+    for suite in ('cards', 'details', 'browse', 'ads', 'reliability', 'comfort'):
         runpy.run_path(str(Path(__file__).with_name(suite + '.py')), run_name='__main__')
