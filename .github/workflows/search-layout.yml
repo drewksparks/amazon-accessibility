@@ -1,0 +1,260 @@
+name: Test and publish Amazon Accessibility 0.3.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/search-layout.yml']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  build:
+    if: github.repository == 'drewksparks/amazon-accessibility'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Apply search layout changes
+        env:
+          SHOPPING_PATCH: |
+            diff --git a/extensions/extension/src/main/java/semicoloncolonel/mobilestream/extension/shared/misc/FamilyShopping.java b/extensions/extension/src/main/java/semicoloncolonel/mobilestream/extension/shared/misc/FamilyShopping.java
+            index c809bf5..712ae58 100644
+            --- a/extensions/extension/src/main/java/semicoloncolonel/mobilestream/extension/shared/misc/FamilyShopping.java
+            +++ b/extensions/extension/src/main/java/semicoloncolonel/mobilestream/extension/shared/misc/FamilyShopping.java
+            @@ -30,15 +30,17 @@ public final class FamilyShopping {
+                 }
+             
+                 public static void simple(WebView view) {
+            -        if (view == null) return;
+            -        if (origin(view) != null) view.evaluateJavascript(Scripts.SIMPLE, null);
+            +        if (origin(view) == null) return;
+            +        view.evaluateJavascript(Scripts.SIMPLE, null);
+                     view.post(() -> hideMenu(view));
+            -        view.postDelayed(() -> hideMenu(view), 1000L);
+            +        view.postDelayed(() -> hideMenu(view), 800L);
+            +        view.postDelayed(() -> hideMenu(view), 2800L);
+            +        view.postDelayed(() -> hideMenu(view), 6000L);
+                 }
+             
+            -    // Match a native bottom row by the last two tabs, never by index alone.
+            +    // Allow for late inflation of native controls. Never hide a tab by index alone.
+                 private static void hideMenu(WebView web) {
+            -        if (!web.isAttachedToWindow()) return;
+            +        if (!web.isAttachedToWindow() || origin(web) == null) return;
+                     android.view.View root = web.getRootView();
+                     int[] point = new int[2];
+                     root.getLocationOnScreen(point);
+            @@ -58,11 +60,11 @@ public final class FamilyShopping {
+                                 id = v.getResources().getResourceEntryName(v.getId()).toLowerCase(java.util.Locale.US);
+                             } catch (android.content.res.Resources.NotFoundException ignored) { }
+                         }
+            -            if (label.matches(".*(voice search|search by voice|search with voice|search with your voice|camera search|search with camera|search with your camera|search by image|amazon lens|visual search).*")
+            -                    || id.matches(".*(search.*(camera|voice|mic_button|lens)|(camera|voice|lens).*search).*")) {
+            +            if (label.matches(".*(voice search|microphone|camera|scan barcode|search by voice|search with voice|search with your voice|camera search|search with camera|search with your camera|search by image|amazon lens|visual search).*")
+            +                    || id.matches(".*(search.*(camera|voice|mic_|microphone|lens)|(camera|voice|lens|mic).*search|camera_button|voice_button|mic_button|amazon_lens).*")) {
+                             int[] pos = new int[2];
+                             v.getLocationOnScreen(pos);
+            -                if (pos[1] < limit) {
+            +                if (pos[1] < limit && pos[0] >= width / 2) {
+                                 v.setVisibility(android.view.View.GONE);
+                                 return;
+                             }
+            @@ -79,16 +81,25 @@ public final class FamilyShopping {
+                             || node.getVisibility() != android.view.View.VISIBLE) return false;
+                     android.view.ViewGroup group = (android.view.ViewGroup) node;
+                     int n = group.getChildCount();
+            -        if (n >= 3 && n <= 6 && group.getWidth() >= width * 3 / 4) {
+            -            android.view.View menu = group.getChildAt(n - 1);
+            -            android.view.View cart = group.getChildAt(n - 2);
+            +        if (n >= 2 && n <= 16 && group.getWidth() >= width * 3 / 4) {
+                         int[] pos = new int[2];
+            -            menu.getLocationOnScreen(pos);
+            -            if (pos[1] >= bottom && menu.getLeft() >= cart.getRight() && cart.getWidth() > 0
+            -                    && menu.getWidth() > 0 && menu.getWidth() <= width / 3
+            -                    && identifies(menu, true, 4) && identifies(cart, false, 4)) {
+            -                menu.setVisibility(android.view.View.GONE);
+            -                return true;
+            +            group.getLocationOnScreen(pos);
+            +            if (pos[1] >= bottom) {
+            +                for (int i = 0; i < n; i++) {
+            +                    android.view.View menu = group.getChildAt(i);
+            +                    if (menu.getVisibility() != android.view.View.VISIBLE || menu.getWidth() <= 0
+            +                            || menu.getWidth() > width / 3 || menu.getLeft() < group.getWidth() / 2
+            +                            || !identifies(menu, true, 6) || identifies(menu, false, 6)) continue;
+            +                    for (int j = 0; j < n; j++) {
+            +                        android.view.View cart = group.getChildAt(j);
+            +                        if (cart.getVisibility() == android.view.View.VISIBLE && cart.getWidth() > 0
+            +                                && cart.getRight() <= menu.getLeft() && cart.getBottom() > menu.getTop()
+            +                                && cart.getTop() < menu.getBottom() && identifies(cart, false, 6)) {
+            +                            menu.setVisibility(android.view.View.GONE);
+            +                            return true;
+            +                        }
+            +                    }
+            +                }
+                         }
+                     }
+                     for (int i = 0; i < n; i++) {
+            @@ -105,8 +116,8 @@ public final class FamilyShopping {
+                             id = node.getResources().getResourceEntryName(node.getId()).toLowerCase(java.util.Locale.US);
+                         } catch (android.content.res.Resources.NotFoundException ignored) { }
+                     }
+            -        if (menu ? label.matches("(open |main |navigation )?(menu|hamburger)([ ,].*)?")
+            -                || id.contains("hamburger") || id.contains("menu_tab") || id.contains("tab_menu")
+            +        if (menu ? label.matches(".*\\b(menu|hamburger|more options|all departments)\\b.*")
+            +                || id.contains("hamburger") || id.contains("menu_tab") || id.contains("tab_menu") || id.contains("nav_menu") || id.contains("more_tab")
+                             : label.contains("cart") || id.contains("cart")) return true;
+                     if (depth > 0 && node instanceof android.view.ViewGroup && !(node instanceof WebView)) {
+                         android.view.ViewGroup group = (android.view.ViewGroup) node;
+            diff --git a/gradle.properties b/gradle.properties
+            index dbbb098..717d45f 100644
+            --- a/gradle.properties
+            +++ b/gradle.properties
+            @@ -1,4 +1,4 @@
+             org.gradle.parallel = true
+             org.gradle.caching = true
+             kotlin.code.style = official
+            -version = 0.3.0
+            +version = 0.3.1
+            diff --git a/tests/listings.py b/tests/listings.py
+            index 82ff77d..3983886 100644
+            --- a/tests/listings.py
+            +++ b/tests/listings.py
+            @@ -117,6 +117,32 @@ with sync_playwright() as p:
+                     assert page.locator('.family-share').count() == 3
+                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                     print(width, 'px passed')
+            +        page.goto('https://www.amazon.com/s?k=test')
+            +        page.evaluate("""() => {
+            +          const result = document.querySelector('section');
+            +          result.querySelector('aside').innerHTML = `
+            +            <div class="s-image-container"><a id="photo" href="/dp/B000000001">Photo</a>
+            +              <button id="heart"><span class="a-icon-heart">Save</span></button>
+            +              <button id="more" aria-label="More options"><svg></svg></button>
+            +              <button id="zoom" aria-label="Zoom"><svg></svg></button>
+            +            </div>`;
+            +          result.querySelector('form').style.minHeight='190px';
+            +          document.querySelector('[role=search]').innerHTML = `
+            +            <input type="search" size="5"><button id="mic" aria-label="Microphone">Voice</button>
+            +            <button id="cam"><img alt="Camera"></button>`;
+            +          document.body.insertAdjacentHTML('beforeend','<nav role="navigation"><a href="/cart" id="cartlink">Cart</a><button id="menu" aria-label="Open menu">Menu</button></nav>');
+            +        }""")
+            +        card = page.locator('section').first
+            +        before = card.locator('form').bounding_box()['height']
+            +        inject()
+            +        for selector in ('#heart','#more','#mic','#cam','#menu'):
+            +            assert page.locator(selector).evaluate('e=>getComputedStyle(e).display==="none"'), selector
+            +        for selector in ('#photo','#zoom','#cartlink','input[type=search]'):
+            +            assert page.locator(selector).is_visible(), selector
+            +        assert card.locator('.family-share').bounding_box()['height'] >= 52
+            +        after = card.locator('form').bounding_box()['height']
+            +        print(width, 'synthetic form height', before, 'to', after)
+            +        assert after < before
+                 page.goto('https://www.amazon.com/gp/cart/view.html')
+                 page.evaluate("document.querySelectorAll('section').forEach(el=>el.remove())")
+                 inject()
+            diff --git a/web/simple.js b/web/simple.js
+            index 48fafd3..f30ee94 100644
+            --- a/web/simple.js
+            +++ b/web/simple.js
+            @@ -47,6 +47,37 @@
+                 [data-component-type="s-search-result"] .a-section {
+                   margin-block:4px!important;padding-block:2px!important;
+                 }
+            +    /* Keep product links, badges, swatches and the sharing action intact. */
+            +    :is(#nav-search-bar-form,#nav-search-keywords-container,#nav-search,[role=search],header form[action="/s"])
+            +      :is(button,[role=button],a,input[type=image]):is([aria-label*="microphone" i],[title*="voice" i],
+            +      [title*="camera" i],[aria-label*="voice" i],[aria-label*="camera" i],[aria-label*="lens" i],
+            +      [data-action*="voice" i],[data-action*="camera" i],:has([alt*="camera" i],[alt*="voice" i])),
+            +    :is(#nav-bottom-bar,#navFooterMobile,#nav-bottom-nav,[role=navigation],[role=tablist]):has([href*="/cart"],[aria-label*="cart" i])
+            +      :is([aria-label="Open menu" i],[aria-label="Menu" i],[aria-label="Main menu" i],#nav-hamburger-menu),
+            +    [data-component-type="s-search-result"] :is(button,[role=button],a:not([href*="/dp/"]),[role=switch])
+            +      :is(.a-icon-heart,.s-heart-icon),
+            +    [data-component-type="s-search-result"] :is(button,[role=button],a:not([href*="/dp/"]),[role=switch]):not(.family-share):is(
+            +      [aria-label^="Save for later" i],[aria-label^="Add to your list" i],[aria-label^="Save this item" i],
+            +      [aria-label^="Remove from list" i],[data-action*="wishlist" i],[data-action*="heart" i],
+            +      :has(.a-icon-heart,.s-heart-icon,[class*="wishlist" i],[aria-label^="Add to list" i])),
+            +    [data-component-type="s-search-result"] :is([data-cy="image-container"],.s-image-container,.s-product-image-container,
+            +      .s-image-overlay,[data-cy="image-recipe"],.s-product-image):not(.family-share)
+            +      :is(button,[role=button],a:not([href*="/dp/"])):not(.family-share):not(:has(img.s-image,input,select)):is(
+            +      [aria-label^="More options" i],[aria-label^="Quick view" i],[aria-label^="Show more" i],
+            +      [aria-label^="Save" i],[aria-label^="More actions" i],:has(.a-icon-dropdown,.a-icon-extender-expand,
+            +      [class*="chevron" i],[class*="heart" i],svg:only-child):not([aria-label])) {display:none!important}
+            +    [data-component-type="s-search-result"] :is(.a-section,.a-row,.a-spacing-base,.a-spacing-small,
+            +      .a-spacing-medium,.a-spacing-top-base,.a-spacing-top-small,.a-spacing-top-medium,
+            +      [data-cy$="-recipe"],form:has(.family-share)):not(.family-share) {
+            +      margin-block:2px!important;padding-block:0!important;
+            +    }
+            +    [data-component-type="s-search-result"] :is(.a-section,.a-row,form,[data-cy$="-recipe"]):has(.family-share) {
+            +      min-height:0!important;height:auto!important;justify-content:flex-start!important;row-gap:4px!important;
+            +    }
+            +    [data-component-type="s-search-result"] :is(.s-image-container,[data-cy="image-container"],.s-product-image-container) {
+            +      min-height:0!important;align-self:start!important;
+            +    }
+            +    [data-component-type="s-search-result"] .family-share {margin-block:4px!important;min-height:52px!important}
+                 #productTitle {font-weight:600!important;line-height:1.25!important}
+                 #family-preview {margin:6px 0 10px;padding:0 12px;line-height:1.4;overflow-wrap:anywhere;color:inherit}
+                 [data-family-details] :is(.a-expander-content,.a-expander-partial-collapse-content,.a-truncate-full,
+        run: |
+          git rm --cached .github/workflows/search-layout.yml
+          test "$(git write-tree)" = "fac27e703f376423dd9f5acee18a29dbc14bcd45"
+          printf '%s' "$SHOPPING_PATCH" | git apply --index
+          python3 generate.py
+          git add -u extensions
+          test "$(git write-tree)" = "0295ce9aef937cdf9b9ea2122304c4e16ba70c1a"
+          git diff --cached --binary -- . ':!.github' > "$RUNNER_TEMP/shopping.patch"
+      - name: Verify sharing
+        run: |
+          node tests/share.mjs
+      - name: Test shopping layouts
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+          python3 tests/listings.py
+      - name: Build the Android bundle
+        run: bash gradlew clean :patches:buildAndroid
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare verified files
+        run: |
+          mkdir export
+          cp "$RUNNER_TEMP/shopping.patch" patches/build/libs/patches-0.3.1.mpp export/
+          unzip -t export/patches-0.3.1.mpp
+          sha256sum export/patches-0.3.1.mpp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: search-fixes
+          path: export/
+  publish:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: search-fixes
+          path: export
+      - name: Publish the checked source and tested bundle together
+        run: |
+          git rm --cached .github/workflows/search-layout.yml
+          test "$(git write-tree)" = "fac27e703f376423dd9f5acee18a29dbc14bcd45"
+          git apply --index export/shopping.patch
+          test "$(git write-tree)" = "0295ce9aef937cdf9b9ea2122304c4e16ba70c1a"
+          git add .github/workflows/search-layout.yml
+          cp export/patches-0.3.1.mpp .
+          python3 - <<'PYTHON'
+          import json,datetime
+          data=dict(version='0.3.1',created_at=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S'),description='Compact search results and hide extra image, search and menu buttons in Simple browsing. Experimental US layouts.',download_url='https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-0.3.1.mpp')
+          print(json.dumps(data,indent=2),file=open('patches-bundle.json','w'))
+          PYTHON
+          git add -f patches-bundle.json patches-0.3.1.mpp
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Simplify search cards and navigation in 0.3.1'
+          git push origin HEAD:main
