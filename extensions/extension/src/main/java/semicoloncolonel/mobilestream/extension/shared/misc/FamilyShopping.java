@@ -30,15 +30,17 @@ public final class FamilyShopping {
     }
 
     public static void simple(WebView view) {
-        if (view == null) return;
-        if (origin(view) != null) view.evaluateJavascript(Scripts.SIMPLE, null);
+        if (origin(view) == null) return;
+        view.evaluateJavascript(Scripts.SIMPLE, null);
         view.post(() -> hideMenu(view));
-        view.postDelayed(() -> hideMenu(view), 1000L);
+        view.postDelayed(() -> hideMenu(view), 800L);
+        view.postDelayed(() -> hideMenu(view), 2800L);
+        view.postDelayed(() -> hideMenu(view), 6000L);
     }
 
-    // Match a native bottom row by the last two tabs, never by index alone.
+    // Allow for late inflation of native controls. Never hide a tab by index alone.
     private static void hideMenu(WebView web) {
-        if (!web.isAttachedToWindow()) return;
+        if (!web.isAttachedToWindow() || origin(web) == null) return;
         android.view.View root = web.getRootView();
         int[] point = new int[2];
         root.getLocationOnScreen(point);
@@ -58,11 +60,11 @@ public final class FamilyShopping {
                     id = v.getResources().getResourceEntryName(v.getId()).toLowerCase(java.util.Locale.US);
                 } catch (android.content.res.Resources.NotFoundException ignored) { }
             }
-            if (label.matches(".*(voice search|search by voice|search with voice|search with your voice|camera search|search with camera|search with your camera|search by image|amazon lens|visual search).*")
-                    || id.matches(".*(search.*(camera|voice|mic_button|lens)|(camera|voice|lens).*search).*")) {
+            if (label.matches(".*(voice search|microphone|camera|scan barcode|search by voice|search with voice|search with your voice|camera search|search with camera|search with your camera|search by image|amazon lens|visual search).*")
+                    || id.matches(".*(search.*(camera|voice|mic_|microphone|lens)|(camera|voice|lens|mic).*search|camera_button|voice_button|mic_button|amazon_lens).*")) {
                 int[] pos = new int[2];
                 v.getLocationOnScreen(pos);
-                if (pos[1] < limit) {
+                if (pos[1] < limit && pos[0] >= width / 2) {
                     v.setVisibility(android.view.View.GONE);
                     return;
                 }
@@ -79,16 +81,25 @@ public final class FamilyShopping {
                 || node.getVisibility() != android.view.View.VISIBLE) return false;
         android.view.ViewGroup group = (android.view.ViewGroup) node;
         int n = group.getChildCount();
-        if (n >= 3 && n <= 6 && group.getWidth() >= width * 3 / 4) {
-            android.view.View menu = group.getChildAt(n - 1);
-            android.view.View cart = group.getChildAt(n - 2);
+        if (n >= 2 && n <= 16 && group.getWidth() >= width * 3 / 4) {
             int[] pos = new int[2];
-            menu.getLocationOnScreen(pos);
-            if (pos[1] >= bottom && menu.getLeft() >= cart.getRight() && cart.getWidth() > 0
-                    && menu.getWidth() > 0 && menu.getWidth() <= width / 3
-                    && identifies(menu, true, 4) && identifies(cart, false, 4)) {
-                menu.setVisibility(android.view.View.GONE);
-                return true;
+            group.getLocationOnScreen(pos);
+            if (pos[1] >= bottom) {
+                for (int i = 0; i < n; i++) {
+                    android.view.View menu = group.getChildAt(i);
+                    if (menu.getVisibility() != android.view.View.VISIBLE || menu.getWidth() <= 0
+                            || menu.getWidth() > width / 3 || menu.getLeft() < group.getWidth() / 2
+                            || !identifies(menu, true, 6) || identifies(menu, false, 6)) continue;
+                    for (int j = 0; j < n; j++) {
+                        android.view.View cart = group.getChildAt(j);
+                        if (cart.getVisibility() == android.view.View.VISIBLE && cart.getWidth() > 0
+                                && cart.getRight() <= menu.getLeft() && cart.getBottom() > menu.getTop()
+                                && cart.getTop() < menu.getBottom() && identifies(cart, false, 6)) {
+                            menu.setVisibility(android.view.View.GONE);
+                            return true;
+                        }
+                    }
+                }
             }
         }
         for (int i = 0; i < n; i++) {
@@ -105,8 +116,8 @@ public final class FamilyShopping {
                 id = node.getResources().getResourceEntryName(node.getId()).toLowerCase(java.util.Locale.US);
             } catch (android.content.res.Resources.NotFoundException ignored) { }
         }
-        if (menu ? label.matches("(open |main |navigation )?(menu|hamburger)([ ,].*)?")
-                || id.contains("hamburger") || id.contains("menu_tab") || id.contains("tab_menu")
+        if (menu ? label.matches(".*\\b(menu|hamburger|more options|all departments)\\b.*")
+                || id.contains("hamburger") || id.contains("menu_tab") || id.contains("tab_menu") || id.contains("nav_menu") || id.contains("more_tab")
                 : label.contains("cart") || id.contains("cart")) return true;
         if (depth > 0 && node instanceof android.view.ViewGroup && !(node instanceof WebView)) {
             android.view.ViewGroup group = (android.view.ViewGroup) node;

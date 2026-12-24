@@ -117,6 +117,32 @@ with sync_playwright() as p:
         assert page.locator('.family-share').count() == 3
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         print(width, 'px passed')
+        page.goto('https://www.amazon.com/s?k=test')
+        page.evaluate("""() => {
+          const result = document.querySelector('section');
+          result.querySelector('aside').innerHTML = `
+            <div class="s-image-container"><a id="photo" href="/dp/B000000001">Photo</a>
+              <button id="heart"><span class="a-icon-heart">Save</span></button>
+              <button id="more" aria-label="More options"><svg></svg></button>
+              <button id="zoom" aria-label="Zoom"><svg></svg></button>
+            </div>`;
+          result.querySelector('form').style.minHeight='190px';
+          document.querySelector('[role=search]').innerHTML = `
+            <input type="search" size="5"><button id="mic" aria-label="Microphone">Voice</button>
+            <button id="cam"><img alt="Camera"></button>`;
+          document.body.insertAdjacentHTML('beforeend','<nav role="navigation"><a href="/cart" id="cartlink">Cart</a><button id="menu" aria-label="Open menu">Menu</button></nav>');
+        }""")
+        card = page.locator('section').first
+        before = card.locator('form').bounding_box()['height']
+        inject()
+        for selector in ('#heart','#more','#mic','#cam','#menu'):
+            assert page.locator(selector).evaluate('e=>getComputedStyle(e).display==="none"'), selector
+        for selector in ('#photo','#zoom','#cartlink','input[type=search]'):
+            assert page.locator(selector).is_visible(), selector
+        assert card.locator('.family-share').bounding_box()['height'] >= 52
+        after = card.locator('form').bounding_box()['height']
+        print(width, 'synthetic form height', before, 'to', after)
+        assert after < before
     page.goto('https://www.amazon.com/gp/cart/view.html')
     page.evaluate("document.querySelectorAll('section').forEach(el=>el.remove())")
     inject()

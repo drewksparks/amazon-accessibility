@@ -47,6 +47,37 @@
     [data-component-type="s-search-result"] .a-section {
       margin-block:4px!important;padding-block:2px!important;
     }
+    /* Keep product links, badges, swatches and the sharing action intact. */
+    :is(#nav-search-bar-form,#nav-search-keywords-container,#nav-search,[role=search],header form[action="/s"])
+      :is(button,[role=button],a,input[type=image]):is([aria-label*="microphone" i],[title*="voice" i],
+      [title*="camera" i],[aria-label*="voice" i],[aria-label*="camera" i],[aria-label*="lens" i],
+      [data-action*="voice" i],[data-action*="camera" i],:has([alt*="camera" i],[alt*="voice" i])),
+    :is(#nav-bottom-bar,#navFooterMobile,#nav-bottom-nav,[role=navigation],[role=tablist]):has([href*="/cart"],[aria-label*="cart" i])
+      :is([aria-label="Open menu" i],[aria-label="Menu" i],[aria-label="Main menu" i],#nav-hamburger-menu),
+    [data-component-type="s-search-result"] :is(button,[role=button],a:not([href*="/dp/"]),[role=switch])
+      :is(.a-icon-heart,.s-heart-icon),
+    [data-component-type="s-search-result"] :is(button,[role=button],a:not([href*="/dp/"]),[role=switch]):not(.family-share):is(
+      [aria-label^="Save for later" i],[aria-label^="Add to your list" i],[aria-label^="Save this item" i],
+      [aria-label^="Remove from list" i],[data-action*="wishlist" i],[data-action*="heart" i],
+      :has(.a-icon-heart,.s-heart-icon,[class*="wishlist" i],[aria-label^="Add to list" i])),
+    [data-component-type="s-search-result"] :is([data-cy="image-container"],.s-image-container,.s-product-image-container,
+      .s-image-overlay,[data-cy="image-recipe"],.s-product-image):not(.family-share)
+      :is(button,[role=button],a:not([href*="/dp/"])):not(.family-share):not(:has(img.s-image,input,select)):is(
+      [aria-label^="More options" i],[aria-label^="Quick view" i],[aria-label^="Show more" i],
+      [aria-label^="Save" i],[aria-label^="More actions" i],:has(.a-icon-dropdown,.a-icon-extender-expand,
+      [class*="chevron" i],[class*="heart" i],svg:only-child):not([aria-label])) {display:none!important}
+    [data-component-type="s-search-result"] :is(.a-section,.a-row,.a-spacing-base,.a-spacing-small,
+      .a-spacing-medium,.a-spacing-top-base,.a-spacing-top-small,.a-spacing-top-medium,
+      [data-cy$="-recipe"],form:has(.family-share)):not(.family-share) {
+      margin-block:2px!important;padding-block:0!important;
+    }
+    [data-component-type="s-search-result"] :is(.a-section,.a-row,form,[data-cy$="-recipe"]):has(.family-share) {
+      min-height:0!important;height:auto!important;justify-content:flex-start!important;row-gap:4px!important;
+    }
+    [data-component-type="s-search-result"] :is(.s-image-container,[data-cy="image-container"],.s-product-image-container) {
+      min-height:0!important;align-self:start!important;
+    }
+    [data-component-type="s-search-result"] .family-share {margin-block:4px!important;min-height:52px!important}
     #productTitle {font-weight:600!important;line-height:1.25!important}
     #family-preview {margin:6px 0 10px;padding:0 12px;line-height:1.4;overflow-wrap:anywhere;color:inherit}
     [data-family-details] :is(.a-expander-content,.a-expander-partial-collapse-content,.a-truncate-full,
