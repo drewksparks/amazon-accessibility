@@ -8,12 +8,18 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.text.InputType;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
 import android.webkit.WebView;
 import android.widget.EditText;
 import android.widget.Toast;
 import java.lang.ref.WeakReference;
+import java.util.Locale;
+import java.util.WeakHashMap;
+import java.util.regex.Pattern;
 
 public final class FamilyShopping {
     private static Uri origin(WebView view) {
@@ -32,47 +38,158 @@ public final class FamilyShopping {
     public static void simple(WebView view) {
         if (origin(view) == null) return;
         view.evaluateJavascript(Scripts.SIMPLE, null);
-        view.post(() -> hideMenu(view));
-        view.postDelayed(() -> hideMenu(view), 800L);
-        view.postDelayed(() -> hideMenu(view), 2800L);
-        view.postDelayed(() -> hideMenu(view), 6000L);
+        view.post(() -> watchHeader(view));
     }
 
-    // Allow for late inflation of native controls. Never hide a tab by index alone.
-    private static void hideMenu(WebView web) {
+    // Page commit and page finished may run back to back. Watch a single
+    // window for late toolbar inflation, then stop listening after 12s.
+    private static final WeakHashMap<View, HeaderWatch> WATCHES = new WeakHashMap<>();
+
+    private static void watchHeader(WebView web) {
         if (!web.isAttachedToWindow() || origin(web) == null) return;
-        android.view.View root = web.getRootView();
-        int[] point = new int[2];
-        root.getLocationOnScreen(point);
-        hideSearchExtras(root, point[1] + root.getHeight() / 4, root.getWidth());
-        findBar(root, point[1] + root.getHeight() * 3 / 4, root.getWidth());
+        View root = web.getRootView();
+        HeaderWatch old = WATCHES.get(root);
+        if (old != null) {
+            if (!web.isShown() && old.visible()) return;
+            old.stop();
+        }
+        HeaderWatch watch = new HeaderWatch(web, root);
+        WATCHES.put(root, watch);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(watch);
+        root.postDelayed(watch.finish, 12000L);
+        watch.run();
     }
 
-    // Never hide the search field or an unlabeled button by position alone.
-    private static void hideSearchExtras(android.view.View v, int limit, int width) {
-        if (v instanceof WebView || v.getVisibility() != android.view.View.VISIBLE) return;
-        if ((v.isClickable() || v instanceof android.widget.ImageView)
-                && !(v instanceof android.widget.EditText) && v.getWidth() > 0 && v.getWidth() < width / 4) {
-            String label = String.valueOf(v.getContentDescription()).toLowerCase(java.util.Locale.US);
-            String id = "";
-            if (v.getId() > 0) {
-                try {
-                    id = v.getResources().getResourceEntryName(v.getId()).toLowerCase(java.util.Locale.US);
-                } catch (android.content.res.Resources.NotFoundException ignored) { }
+    private static final class HeaderWatch implements ViewTreeObserver.OnGlobalLayoutListener, Runnable {
+        final WeakReference<WebView> owner;
+        final WeakReference<View> window;
+        final Runnable finish = () -> {
+            run();
+            stop();
+        };
+        boolean pending;
+
+        HeaderWatch(WebView web, View root) {
+            owner = new WeakReference<>(web);
+            window = new WeakReference<>(root);
+        }
+        boolean visible() {
+            WebView web = owner.get();
+            return web != null && web.isShown();
+        }
+        public void onGlobalLayout() {
+            View root = window.get();
+            if (!pending && root != null && WATCHES.get(root) == this) {
+                pending = root.postDelayed(this, 600L);
             }
-            if (label.matches(".*(voice search|microphone|camera|scan barcode|search by voice|search with voice|search with your voice|camera search|search with camera|search with your camera|search by image|amazon lens|visual search).*")
-                    || id.matches(".*(search.*(camera|voice|mic_|microphone|lens)|(camera|voice|lens|mic).*search|camera_button|voice_button|mic_button|amazon_lens).*")) {
-                int[] pos = new int[2];
-                v.getLocationOnScreen(pos);
-                if (pos[1] < limit && pos[0] >= width / 2) {
-                    v.setVisibility(android.view.View.GONE);
-                    return;
+        }
+        public void run() {
+            pending = false;
+            View root = window.get();
+            WebView web = owner.get();
+            if (root == null || WATCHES.get(root) != this) return;
+            if (web == null || !web.isAttachedToWindow() || web.getRootView() != root || origin(web) == null) {
+                stop();
+                return;
+            }
+            if (!web.isShown() || root.getWidth() <= 0 || root.getHeight() <= 0) return;
+            int[] point = new int[2];
+            root.getLocationOnScreen(point);
+            int bottom = point[1] + root.getHeight() * 3 / 4;
+            hideSearchExtras(root, point[0], point[1] + root.getHeight() / 4,
+                    root.getWidth(), false, point);
+            findBar(root, bottom, root.getWidth());
+        }
+        void stop() {
+            View root = window.get();
+            if (root == null || WATCHES.get(root) != this) return;
+            WATCHES.remove(root);
+            root.removeCallbacks(this);
+            root.removeCallbacks(finish);
+            ViewTreeObserver tree = root.getViewTreeObserver();
+            if (tree.isAlive()) tree.removeOnGlobalLayoutListener(this);
+        }
+    }
+
+    // Specific visual-search descriptions are useful on their own. Generic
+    // camera, scan and voice icons also need a recognized search container.
+    private static final Pattern EXTRA = Pattern.compile(
+            "\\b(camera|lens|voice|mic|microphone|visual|barcode|scanner|scan|photo|picture|snap)\\b");
+    private static final Pattern DIRECT = Pattern.compile(
+            "\\b(amazon lens|visual search|search (with|using|by) (a |an |your )?(image|photo|picture|camera|voice)|"
+            + "(camera|voice|image|photo|picture) search|scan (a |the )?barcode)\\b");
+    private static final Pattern PROTECTED = Pattern.compile(
+            "\\b(back|exit|cancel|clear|gallery|preview|previous|next|keyboard|close|results|query|edit|input|textfield|text)\\b");
+    private static final Pattern BAR = Pattern.compile(
+            "search_?(bar|box|field|header|container|toolbar|widget|view|layout)|nav_search|typeahead");
+
+    private static boolean shortcut(String id, String label, boolean inBar) {
+        String words = id.replace('_', ' ') + " " + label;
+        if (PROTECTED.matcher(words).find()) return false;
+        if (DIRECT.matcher(words).find() || id.contains("amazonlens")) return true;
+        if (!inBar && !id.contains("search")) return false;
+        return EXTRA.matcher(words).find() || id.contains("camerabutton") || id.contains("voicesearch")
+                || id.contains("visualsearch") || id.contains("searchcamera");
+    }
+
+    private static String resourceName(View v) {
+        if (v.getId() > 0) {
+            try {
+                return v.getResources().getResourceEntryName(v.getId()).toLowerCase(Locale.US);
+            } catch (android.content.res.Resources.NotFoundException ignored) { }
+        }
+        return "";
+    }
+
+    // Never remove a composite search widget or a sibling button along with
+    // the icon. Collapse its clickable wrapper only if it holds this one child.
+    private static View tapTarget(View icon, int width) {
+        View target = icon;
+        while (!target.isClickable() && target.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) target.getParent();
+            if (parent instanceof WebView || parent.getChildCount() != 1 || parent.getWidth() > width / 3
+                    || PROTECTED.matcher(resourceName(parent).replace('_', ' ')).find()) break;
+            target = parent;
+        }
+        return target.isClickable() ? target : icon;
+    }
+
+    private static void hideSearchExtras(View v, int left, int limit, int width, boolean inBar, int[] pos) {
+        if (v instanceof WebView || v instanceof EditText || v.getVisibility() != View.VISIBLE) return;
+        v.getLocationOnScreen(pos);
+        if (pos[1] >= limit) return;
+        String id = resourceName(v);
+        ViewGroup group = v instanceof ViewGroup ? (ViewGroup) v : null;
+        if (!inBar && group != null && v.getWidth() >= width / 2) {
+            inBar = BAR.matcher(id).find();
+            // Some toolbar layouts use generated container IDs. In a compact
+            // row, a search input or search field sibling identifies the bar.
+            if (!inBar && group.getHeight() <= width / 3) {
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    View child = group.getChildAt(i);
+                    if (child instanceof EditText || BAR.matcher(resourceName(child)).find()) {
+                        inBar = true;
+                        break;
+                    }
                 }
             }
         }
-        if (v instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group = (android.view.ViewGroup) v;
-            for (int i = 0; i < group.getChildCount(); i++) hideSearchExtras(group.getChildAt(i), limit, width);
+        if (v.getWidth() > 0 && v.getWidth() <= width / 3 && pos[0] + v.getWidth() / 2 >= left + width / 2
+                && (group == null || group.getChildCount() == 0
+                    || (group.getChildCount() == 1 && group.getChildAt(0) instanceof android.widget.ImageView))) {
+            String label = String.valueOf(v.getContentDescription()).toLowerCase(Locale.US);
+            if (android.os.Build.VERSION.SDK_INT >= 26 && v.getTooltipText() != null) {
+                label += " " + v.getTooltipText().toString().toLowerCase(Locale.US);
+            }
+            if (shortcut(id, label, inBar)) {
+                tapTarget(v, width).setVisibility(View.GONE);
+                return;
+            }
+        }
+        if (group != null) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                hideSearchExtras(group.getChildAt(i), left, limit, width, inBar, pos);
+            }
         }
     }
 
@@ -110,12 +227,7 @@ public final class FamilyShopping {
 
     private static boolean identifies(android.view.View node, boolean menu, int depth) {
         String label = String.valueOf(node.getContentDescription()).toLowerCase(java.util.Locale.US);
-        String id = "";
-        if (node.getId() > 0) {
-            try {
-                id = node.getResources().getResourceEntryName(node.getId()).toLowerCase(java.util.Locale.US);
-            } catch (android.content.res.Resources.NotFoundException ignored) { }
-        }
+        String id = resourceName(node);
         if (menu ? label.matches(".*\\b(menu|hamburger|more options|all departments)\\b.*")
                 || id.contains("hamburger") || id.contains("menu_tab") || id.contains("tab_menu") || id.contains("nav_menu") || id.contains("more_tab")
                 : label.contains("cart") || id.contains("cart")) return true;

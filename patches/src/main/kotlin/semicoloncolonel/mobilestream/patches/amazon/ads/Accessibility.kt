@@ -25,7 +25,7 @@ private fun shoppingPatch(title: String, summary: String, entry: String) = bytec
 
 @Suppress("unused")
 val largeTextPatch = shoppingPatch(
-    "Large text layout", "Wrap long titles and widen narrow Amazon US results.", "layout"
+    "Large text layout", "Stack search photos above three-line titles on narrow screens.", "layout"
 )
 
 @Suppress("unused")
@@ -35,5 +35,5 @@ val askDrewPatch = shoppingPatch(
 
 @Suppress("unused")
 val simpleShoppingPatch = shoppingPatch(
-    "Simple browsing", "Hide shopping extras and the labeled bottom menu tab.", "simple"
+    "Simple browsing", "Simplify Home, product pages and search. Show selected options and larger photos.", "simple"
 )

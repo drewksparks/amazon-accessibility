@@ -38,6 +38,44 @@
     #attach-warranty,#attach-warranty-section,#attach-warranty-feature-div,#attach-warranty-pane-container,
     #paymentPlans_feature_div,#monthlyPayment_feature_div,#buyNowPayLater_feature_div,
     [data-family-muted] {display:none!important}
+    /* Only hide a recurring alternative beside an explicitly selected one-time
+       offer. CSS follows live input state even when a script changes it.
+       Unknown, active and subscription-only offers retain their full terms. */
+    :is(#dp,#dp-container,#buybox) :is(div,fieldset,section):has(>
+      :is(#newAccordionRow,[id^="oneTimePurchase" i],[data-a-name="oneTimePurchase" i])
+      :is(input[type=radio]:checked,[role=radio][aria-checked=true]))
+      > :is([id^="snsAccordionRow" i],[data-a-name="sns" i],[data-a-name="subscribeAndSave" i]):has(
+          input[type=radio]:not(:checked),[role=radio][aria-checked=false]
+        ):not(.a-accordion-active,[aria-expanded=true],[aria-checked=true]):not(:has(
+          input:checked,[aria-checked=true],[aria-expanded=true],.a-accordion-active,
+          .family-share,#add-to-cart-button,#quantity,[name="submit.add-to-cart"]
+        )) {display:none!important}
+    :is(#dp,#dp-container) :is(#primeDPUpsell,#primeUpsell,#primeExclusiveUpsell_feature_div,
+      #creditCardUpsell_feature_div,#creditCardMarketplace_feature_div,#points_feature_div,
+      #giftCardBalance_feature_div,#giftOptions_feature_div,#addToRegistry_feature_div,
+      #addToIdeaList_feature_div,#socialProofing_feature_div,#socialProofingAsinFaceout_feature_div,
+      #purchase-sims-feature,#purchase-sims-feature_div,#sims-consolidated-1_feature_div,
+      #sponsoredProducts_feature_div,#sponsoredProducts2_feature_div,#product-comparison_feature_div,
+      #comparison_table_feature_div,#compareSimilarItems_feature_div,#sims-bundle_feature_div,
+      #shopTheLook_feature_div,#brandStory_feature_div,#aplusBrandStory_feature_div,
+      #customerQuestions_feature_div,#askFromAskWidget,#ask-btf_feature_div,
+      #reportAnIssue_feature_div,#tellAFriend_feature_div,#sponsoredBrands_feature_div,
+      #dp-ads-endcap_feature_div,#dp-ads-center-promo_feature_div,#productAds_feature_div):not(:has(
+        #productTitle,#add-to-cart-button,.family-share,#quantity,#twister,[id^="variation_"],
+        [id^="snsAccordionRow" i],#buybox,#productDescription,#feature-bullets
+      )) {display:none!important}
+    [data-family-subscription]:has(
+      input[type=checkbox]:not(:checked):not(:indeterminate),
+      [role=switch][aria-checked=false],[role=checkbox][aria-checked=false]
+    ):not(:has(input:checked,input:indeterminate,[aria-checked=true],[aria-checked=mixed],
+      [aria-pressed=true],input[type=radio],.family-share,#quantity,#add-to-cart-button)) {
+      display:none!important;
+    }
+    #family-selection {
+      display:block;box-sizing:border-box;width:100%;max-width:100%;margin:8px 0;padding:8px 12px;
+      background:#eff6fa;color:#143f63;font-size:max(18px,1rem);font-weight:600;line-height:1.35;
+      white-space:pre-line;overflow-wrap:anywhere;text-align:left;
+    }
     #bylineInfo,#bylineInfo_feature_div,#bylineInfo_feature_div *,[data-cy="brand-recipe"] {
       font-size:max(14px,.85rem)!important;font-weight:400!important;color:#555!important;
     }
@@ -95,16 +133,30 @@
   // Catch unlabelled experiments only on short leaf nodes. Never remove a
   // product container, a variation selector, a price or a purchase control.
   const scope = '[data-component-type="s-search-result"],#dp,#dp-container,#imageBlock,#buybox';
-  const selectors = 'span,p,button,a,[role=button],h2,h3,h4,div,th,td,li';
+  const selectors = 'span,p,button,a,[role=button],[role=heading],h2,h3,h4,div,th,td,li';
   const details = '#productOverview_feature_div,#featurebullets_feature_div,#feature-bullets,#productDetails_expanderSectionTablesSection,#topHighlights_feature_div,#productFactsDesktopExpander,#productFactsMobileExpander,#productDescription_feature_div';
   const textOf = el => (el?.textContent || '').replace(/\s+/g,' ').trim();
-  const keep = '#productTitle,#buybox,#add-to-cart-button,.family-share,#ASIN,#twister,select,#imageBlock,#productDescription,#feature-bullets,.a-price.priceToPay';
+  const recurring = '[id^="sns" i],[id*="subscribeAndSave" i],[data-a-name="sns" i],[data-a-name="subscribeAndSave" i]';
+  const keep = recurring + ',#quantity,[name="submit.add-to-cart"],[id^="variation_"],#productTitle,#buybox,#add-to-cart-button,.family-share,#ASIN,#twister,select,#imageBlock,#productDescription,#feature-bullets,.a-price.priceToPay';
   function mute(el) {
     if (el && !el.matches(keep) && !el.querySelector(keep)) el.setAttribute('data-family-muted','');
   }
   function simplify(el) {
     const text = textOf(el);
-    if (!text || text.length > 165 || el.closest('h1,#productTitle,#family-preview,#productDescription,#feature-bullets,[data-family-muted]')) return;
+    if (!text || text.length > 165 || el.closest('h1,#productTitle,#family-preview,#family-selection,#productDescription,#feature-bullets,[data-family-muted]')) return;
+    if (el.closest('#dp,#dp-container,#buybox') && !el.closest('[id^="variation_"],#twister')) {
+      if (/^(?:add to auto buy|save this item)$/i.test(text)) {
+        return mute(el.closest('.a-button,button,a,[role=button]') || el);
+      }
+      if (/^(?:customers usually keep this|competitively priced item|looking for specific info|other sellers on amazon)\b/i.test(text)) {
+        const block = el.closest('.a-cardui,.a-box,section,[id$="_feature_div"],.a-accordion-row-container');
+        return mute(block && !block.querySelector('input[type=radio],.a-price,[role=switch],input[type=checkbox]') ? block : el);
+      }
+    }
+    if (/^(?:sponsored products related to this item|related items to explore|customers who viewed this item also viewed|more from this brand|discover similar items|similar brands on amazon|similar products|similar items to consider|other sellers on amazon|add accessories|bundle these items|shop the brand|from the brand|shop similar items|save with used|you may also like|buy it again|frequently purchased together)\b/i.test(text)
+        && el.closest('h2,h3,h4,[role=heading],.a-cardui-header')) {
+      return mute(el.closest('[id$="_feature_div"],.a-cardui,.a-carousel-container,section,[data-cel-widget]') || el);
+    }
     if (/^visit (?:the )?.*store$/i.test(text)) return mute(el.closest('a') || el);
     if (/^(?:top highlights|about this item)$/i.test(text)) {
       const part = el.closest('[id$="_feature_div"],.a-expander-container,section,.a-cardui');
@@ -122,8 +174,86 @@
       else mute(el.closest('tr,li,.a-row') || el);
     }
   }
+  // A separate Subscribe & Save switch can sit outside the purchase accordion.
+  // Mark only a dedicated card with its own exact heading and one switch.
+  // The stylesheet, not an observed click, determines the current ON/OFF state.
+  const switchSelector = '[role=switch],[role=checkbox],input[type=checkbox]';
+  const cardSelector = '.a-cardui,.a-box,.a-section,section,[id$="_feature_div"],[data-cel-widget]';
+  function updateSubscriptionCards() {
+    const offers = document.querySelector('#productTitle') && document.querySelector(
+      '#add-to-cart-button,[name="submit.add-to-cart"],#newAccordionRow,[id^="oneTimePurchase" i]'
+    );
+    const cards = new Set();
+    for (const toggle of offers ? document.querySelectorAll(switchSelector) : []) {
+      const product = toggle.closest('#dp,#dp-container,#buybox');
+      if (!product || toggle.closest('.a-carousel-card,[data-component-type="s-search-result"]')) continue;
+      for (let box = toggle.parentElement; box && box !== product; box = box.parentElement) {
+        if (!box.matches(cardSelector)) continue;
+        if (box.querySelectorAll(switchSelector).length !== 1 || box.querySelector(
+          '#productTitle,#quantity,#twister,[id^="variation_"],.a-price,.family-share,select,' +
+          'input[type=radio],input[type=submit],#add-to-cart-button,[name="submit.add-to-cart"]'
+        )) break;
+        if (textOf(box).length > 550) break;
+        if ([...box.querySelectorAll('h2,h3,h4,[role=heading],label,strong,b,span,div')].some(
+          el => /^subscribe\s*(?:&|and)\s*save:?$/i.test(textOf(el))
+        )) {
+          cards.add(box);
+          break;
+        }
+      }
+    }
+    for (const el of document.querySelectorAll('[data-family-subscription]')) {
+      if (!cards.has(el)) el.removeAttribute('data-family-subscription');
+    }
+    for (const el of cards) {
+      if (!el.hasAttribute('data-family-subscription')) el.setAttribute('data-family-subscription','');
+    }
+  }
+  // Mirror only visible, explicit selections. Don't infer variants from titles,
+  // assign default quantities or replace Amazon's original controls.
+  function refreshSelection() {
+    let recap = document.getElementById('family-selection');
+    const visible = el => el && !el.closest('[hidden],[aria-hidden=true],.aok-hidden,[data-family-muted]') &&
+      el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
+    const anchor = document.querySelector('.family-share[data-family-kind=product]');
+    if (!visible(anchor) || !document.querySelector('#productTitle') || anchor.parentElement.closest('button,a,label,[role=button]')) {
+      recap?.remove();
+      return;
+    }
+    const fields = new Map();
+    const ambiguous = new Set();
+    const selectors = '[id^="variation_"] .selection,#twister .selection,.inline-twister-dim-title-value,[id^="variation_"] select';
+    for (const choice of document.querySelectorAll(selectors)) {
+      if (!visible(choice) || choice.closest('.a-carousel-card,[data-component-type="s-search-result"]')) continue;
+      const value = textOf(choice.matches('select') ? choice.selectedOptions[0] : choice);
+      const box = choice.closest('[id^="variation_"],.inline-twister-row,.a-section');
+      const title = box?.querySelector('label,.a-form-label,.inline-twister-dim-title');
+      const label = textOf(title).replace(/:.*$/,'').trim();
+      if (title?.contains(choice) && !textOf(title).includes(':')) continue;
+      if (!label || label.length > 32 || !value || value.length > 100 || /^(select|choose|see options)\b/i.test(value)) continue;
+      if (fields.has(label) && fields.get(label) !== value) ambiguous.add(label);
+      fields.set(label,value);
+    }
+    for (const label of ambiguous) fields.delete(label);
+    if (!fields.size || fields.size > 5) {
+      recap?.remove();
+      return;
+    }
+    const qty = [...document.querySelectorAll('#quantity,#buybox [name="quantity"],#quantity_feature_div .a-dropdown-prompt')].find(visible);
+    const number = qty ? String(qty.value || textOf(qty)).replace(/^quantity\s*:?\s*/i,'').trim() : '';
+    if (/^[1-9]\d{0,3}$/.test(number)) fields.set('Quantity',number);
+    const summary = [...fields].map(([key,val]) => key + ': ' + val).join('\n');
+    if (!recap) {
+      recap = document.createElement('div');
+      recap.id = 'family-selection';
+    }
+    if (recap.textContent !== summary) recap.textContent = summary;
+    if (anchor.previousElementSibling !== recap) anchor.before(recap);
+  }
   function refreshDetails() {
-    document.querySelectorAll(details).forEach(part=>part.setAttribute('data-family-details',''));
+    updateSubscriptionCards();
+    refreshSelection();
+    document.querySelectorAll(details).forEach(part=>{ if (!part.hasAttribute('data-family-details')) part.setAttribute('data-family-details',''); });
     document.querySelectorAll('[data-family-details]').forEach(part => {
       part.querySelectorAll('.a-expander-content,.a-expander-partial-collapse-content,.a-truncate-full').forEach(body => {
         body.removeAttribute('hidden');
@@ -160,7 +290,8 @@
     requestAnimationFrame(() => { scheduled = false; refreshDetails(); });
   }
   function trim(el) {
-    if ((!el.childElementCount || el.matches('h2,h3,h4,a,p,.a-row')) && el.closest(scope) && !el.closest('h1,#productTitle,select,.family-share')) simplify(el);
+    if (el.closest(recurring) || el.closest('#family-selection')) return;
+    if ((!el.childElementCount || el.matches('h2,h3,h4,[role=heading],a,p,.a-row')) && el.closest(scope) && !el.closest('h1,#productTitle,select,.family-share')) simplify(el);
     if (el.childElementCount || !el.closest(scope) || el.closest('h1,h2,.a-price,#productTitle,select,.family-share')) return;
     const text = (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g,' ').trim();
     if (text.length > 120) return;
@@ -176,11 +307,13 @@
   }
   document.querySelectorAll(scope).forEach(clean);
   refreshDetails();
+  document.addEventListener('change',scheduleDetails,true);
+  window.addEventListener('pageshow',scheduleDetails);
   new MutationObserver(records => {
     for (const r of records) for (const node of r.addedNodes) {
       if (node.nodeType === 3 && node.parentElement) trim(node.parentElement);
       else clean(node);
     }
     scheduleDetails();
-  }).observe(document.documentElement,{childList:true,subtree:true});
+  }).observe(document.documentElement,{childList:true,characterData:true,subtree:true});
 })();

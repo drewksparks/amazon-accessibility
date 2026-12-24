@@ -7,5 +7,7 @@ with target.open('w') as out:
     print('package semicoloncolonel.mobilestream.extension.shared.misc;\n\nfinal class Scripts {', file=out)
     for name in ('layout', 'share', 'simple'):
         js = (root / 'web' / (name + '.js')).read_text()
+        if name == 'simple':
+            js += '\n' + (root / 'web' / 'browse.js').read_text()
         print(f'    static final String {name.upper()} = {json.dumps(js)};', file=out)
     print('}', file=out)

@@ -153,6 +153,16 @@
       if (kind === 'product') return recipient ? 'Ask '+recipient : 'Share product';
       return recipient ? 'Send to '+recipient : 'Share item';
     }
+    // One tap can reach two controls when a page is relaid out. Coalesce
+    // only identical requests. Never intercept ordinary Amazon controls.
+    let lastKey = '', lastTap = -Infinity;
+    function postOnce(request,key = request) {
+      const now = performance.now();
+      if (key === lastKey && now - lastTap < 1200) return;
+      lastKey = key;
+      lastTap = now;
+      port.postMessage(request);
+    }
     function makeButton(kind,host) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -163,15 +173,16 @@
         e.preventDefault();
         e.stopImmediatePropagation();
         if (!e.isTrusted) return;
-        if (kind === 'settings') return port.postMessage('settings');
+        if (kind === 'settings') return postOnce('settings');
         const cart = kind === 'cart';
         if (cart !== isCart() || (!cart && excluded())) return;
         const items = cart ? selectedRows().map(row=>item(row,'cart')) : [item(host || document,kind)];
         if (!items.length || items.some(x=>!x)) {
-          port.postMessage(cart ? 'check-cart' : 'check-item');
+          postOnce(cart ? 'check-cart' : 'check-item');
           return;
         }
-        port.postMessage(JSON.stringify({kind,recipient,items}));
+        postOnce(JSON.stringify({kind,recipient,items}),
+          JSON.stringify([kind,recipient,items.map(x=>[x.id,x.qty,x.options])]));
       });
       return btn;
     }

@@ -1,6 +1,6 @@
 {
-  "version": "0.4.0",
-  "created_at": "2026-12-24T14:45:43",
-  "description": "Shopping assistant replaces Ask Drew. Set a recipient on first use or in cart Sharing settings. Share selected cart items and product details as text drafts. Experimental US layouts.",
-  "download_url": "https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-0.4.0.mpp"
+  "version": "0.5.0",
+  "created_at": "2026-12-24T15:11:58",
+  "description": "Photo-first search results with shorter titles. Simplified Home, selected options, larger photos, fewer offers and duplicate tap protection. Experimental US layouts.",
+  "download_url": "https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-0.5.0.mpp"
 }

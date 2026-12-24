@@ -110,9 +110,9 @@ with sync_playwright() as p:
           return b.top >= title.bottom && b.left >= title.left && b.height>=48 && e.scrollWidth<=e.clientWidth;
         }""")
         send.first.evaluate('e => e.click()')
-        send.first.click()
+        send.first.dblclick()
         send.last.click()
-        ask.click()
+        ask.dblclick()
         page.locator('#add-to-cart-button').click()
         page.evaluate("""() => {
           document.querySelector('#ASIN').value='B000000005';
@@ -121,7 +121,7 @@ with sync_playwright() as p:
           card.querySelector('form').innerHTML='<button>Add to Cart</button>';
         }""")
         page.locator('section[data-asin="B000000003"] form .family-share').click()
-        ask.click()
+        ask.dblclick()
         page.wait_for_function('ids.length >= 5')
         assert page.evaluate('ids') == ['B000000001','B000000004','B000000002','B000000003','B000000005'], page.evaluate('ids')
         assert page.evaluate('messages[0].items[0].price') == '$13.45'
@@ -207,7 +207,7 @@ with sync_playwright() as p:
     assert not page.locator('#sc-saved-cart').is_visible()
     assert not page.locator('#sc-recommendations').is_visible()
     assert page.locator('button.remove').is_visible()
-    share_cart.first.click()
+    share_cart.first.dblclick()
     page.wait_for_function('messages.length === 1')
     first = page.evaluate('messages[0]')
     assert first == {'kind':'cart','recipient':'Drew','items':[
@@ -220,7 +220,7 @@ with sync_playwright() as p:
     share_cart.last.click()
     page.wait_for_function('messages.length === 2')
     assert page.evaluate('messages[1].items') == [dict(first['items'][0],qty='1')]
-    page.get_by_text('Sharing settings',exact=True).click()
+    page.get_by_text('Sharing settings',exact=True).dblclick()
     page.wait_for_function("messages[2] === 'settings'")
     page.evaluate("nativePort.postMessage('Alex')")
     page.get_by_role('button',name='Send Cart to Alex').first.wait_for()
@@ -250,3 +250,9 @@ with sync_playwright() as p:
     assert not page.locator('#family-layout,#family-simple').count()
     print('Cart and origin checks passed')
     browser.close()
+
+# Keep a single test command for existing builds and pull requests.
+if __name__ == '__main__':
+    import runpy
+    for suite in ('cards', 'details', 'browse', 'ads'):
+        runpy.run_path(str(Path(__file__).with_name(suite + '.py')), run_name='__main__')
