@@ -1,16 +1,10 @@
 (() => {
   if (!['https://www.amazon.com','https://amazon.com'].includes(location.origin)
-      || window.familyShareInstalled) return false;
+      || window.familyShareInstalled || window.familySharePending) return false;
   const card = '[data-component-type="s-search-result"][data-asin]';
   const valid = id => typeof id === 'string' && /^[A-Z0-9]{10}$/.test(id);
   const excluded = () => /^\/(?:gp\/(?:cart|buy)|cart|checkout)(?:\/|$)/.test(location.pathname);
   const productPath = () => location.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
-  function productId() {
-    const selected = document.querySelector('input#ASIN, #buybox input[name="ASIN"], #buyNow input[name="ASIN"]')?.value;
-    const path = productPath();
-    if (!path && !document.querySelector('#productTitle')) return null;
-    return selected || path;
-  }
   const controls = 'input:not([type=hidden]),button,a,[role=button],.a-button,.a-button-text';
   function action(el) {
     const label = (el.getAttribute('aria-label') || el.value || el.textContent || '')
@@ -37,88 +31,178 @@
       if (el) return el;
     }
   }
+  // Hidden fields are legitimate ASIN carriers, but a hidden copy of a
+  // purchase form or an inactive offer is not the current selection.
+  const offer = '[id^="snsAccordionRow" i],[data-a-name="sns" i],[data-a-name="subscribeAndSave" i],#newAccordionRow,[id^="oneTimePurchase" i],[data-a-name="oneTimePurchase" i]';
+  const selectedRadio = 'input[type=radio]:checked,[role=radio][aria-checked=true]';
+  const visible = el => !!el && !el.closest('[hidden],[aria-hidden=true],.aok-hidden,[data-family-muted]') &&
+    !!el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
+  function current(el) {
+    if (!visible(el) || el.closest(card + ',.a-carousel-card,' + cartRows)) return false;
+    const row = el.closest(offer);
+    return !row || !row.querySelector('input[type=radio],[role=radio]') || !!row.querySelector(selectedRadio);
+  }
+  function productRoot() {
+    return [...document.querySelectorAll('#dp,#dp-container')].find(visible) || document;
+  }
+  function productId(root) {
+    const path = productPath();
+    if (!path && !root.querySelector('#productTitle')) return null;
+    const ids = new Set();
+    for (const input of root.querySelectorAll('input#ASIN,#buybox input[name="ASIN"],#buyNow input[name="ASIN"]')) {
+      if (!input.value || input.closest('[hidden],[aria-hidden=true],.aok-hidden')) continue;
+      if (current(input.parentElement)) ids.add(input.value);
+    }
+    // A selected variant can legitimately differ from the initial URL.
+    return ids.size > 1 ? null : ids.values().next().value || path;
+  }
   function selectedRows() {
     const rows = [];
     const seen = new Set();
-    document.querySelectorAll(cartRows).forEach(row => {
-      if (row.closest(skip) || row.parentElement.closest(cartRows) || !row.getClientRects().length) return;
-      if (document.querySelector(cartRoots) ? !row.closest(cartRoots) : !row.matches('.sc-list-item,[data-cart-item]')) return;
-      if (getComputedStyle(row).visibility !== 'visible') return;
-      // Ignore gift and accessory checkboxes. Never treat an unfamiliar
-      // selection control as checked simply because its label changed.
+    const hasRoot = !!document.querySelector(cartRoots);
+    for (const row of document.querySelectorAll(cartRows)) {
+      if (row.closest(skip) || row.parentElement.closest(cartRows) || !visible(row)) continue;
+      if (hasRoot ? !row.closest(cartRoots) : !row.matches('.sc-list-item,[data-cart-item]')) continue;
+      const flags = ['data-selected','data-isselected','data-is-selected']
+        .map(name=>row.getAttribute(name)?.toLowerCase()).filter(v=>v != null);
+      if (flags.some(v=>v === '0' || v === 'false')) continue;
+      if (flags.some(v=>v !== '1' && v !== 'true')) return null;
       const inputs = [...row.querySelectorAll('input[type=checkbox],[role=checkbox]')]
-        .filter(el=>!el.closest('[id*="gift" i],[class*="gift" i],[name*="gift" i],[aria-label*="gift" i],.sc-product-protection-plan,.sc-product-coupon'));
-      const check = inputs.find(el=>el.closest('.sc-item-selection-checkbox,.sc-list-item-checkbox') ||
-        el.matches('[name*="isChecked" i],[name*="active" i],[name*="select" i],[data-itemid],[aria-label^="Select" i]')) || inputs[0];
-      if (check) {
-        if (check.disabled || check.getAttribute('aria-disabled') === 'true') return;
-        if (check.matches('input') ? !check.checked : check.getAttribute('aria-checked') !== 'true') return;
-      } else if (row.matches('[data-selected="0"],[data-selected="false"],[data-isselected="false"],[data-is-selected="false"],[data-is-selected="0"],[data-isselected="0"]')) return;
+        .filter(el=>!el.closest('[id*="gift" i],[class*="gift" i],[name*="gift" i],[aria-label*="gift" i],.sc-product-protection-plan,.sc-product-coupon,[name*="warranty" i],[name*="coupon" i]'));
+      const controls = inputs.filter(el=>el.closest('.sc-item-selection-checkbox,.sc-list-item-checkbox') ||
+        el.matches('[name*="isChecked" i],[name*="active" i],[name*="select" i],[data-itemid],[aria-label^="Select" i],[role=checkbox]'));
+      if (!controls.length && inputs.length && !flags.length) {
+        if (inputs.some(el=>el.checked && !el.disabled)) return null;
+        continue;
+      }
+      const checked = controls.filter(el=>!el.disabled && !el.indeterminate && el.getAttribute('aria-disabled') !== 'true' &&
+        (el.matches('input') ? el.checked : el.getAttribute('aria-checked') === 'true'));
+      if (checked.length !== controls.length) {
+        if (checked.length || flags.length) return null;
+        continue;
+      }
       const key = row.dataset.itemid || row.dataset.itemId;
-      if (key && seen.has(key)) return;
+      if (key && seen.has(key)) continue;
       if (key) seen.add(key);
       rows.push(row);
-    });
+    }
     return rows;
   }
   function priceOf(root,product) {
     const candidates = product
-      ? ['#corePriceDisplay_desktop_feature_div .priceToPay','#corePrice_feature_div .a-price:not(.a-text-price)',
-        '#corePriceDisplay_mobile_feature_div .a-price:not(.a-text-price)','#priceblock_ourprice','#priceblock_dealprice',
-        '#price_inside_buybox','#apex_offerDisplay_desktop .priceToPay','#apex_offerDisplay_mobile .priceToPay',
-        '#buybox .a-price:not(.a-text-price)','.priceToPay','#price_feature_div .a-price:not(.a-text-price)']
-      : ['.sc-product-price','.sc-item-price-block .a-price:not(.a-text-price)','[data-cy="price-recipe"] .a-price:not(.a-text-price)','.a-price:not(.a-text-price)'];
+      ? ['#corePriceDisplay_desktop_feature_div .priceToPay,#corePrice_feature_div .a-price,#corePriceDisplay_mobile_feature_div .a-price,' +
+         '#priceblock_ourprice,#priceblock_dealprice,#price_inside_buybox,#apex_offerDisplay_desktop .priceToPay,' +
+         '#apex_offerDisplay_mobile .priceToPay,#buybox .a-price,.priceToPay,#price_feature_div .a-price']
+      : ['.sc-product-price','.sc-item-price-block .a-price','[data-cy="price-recipe"] .a-price','.a-price'];
     for (const selector of candidates) {
+      const prices = new Set();
       for (const el of root.querySelectorAll(selector)) {
-        if (el.closest('.a-text-price,del,s,.a-carousel-card,[data-family-muted]') ||
-            (product && el.closest(card + ',' + cartRows))) continue;
+        if (el.closest('.a-text-price,del,s,.a-carousel-card') || !(product ? current(el) : visible(el))) continue;
         const whole = text(el.querySelector('.a-price-whole')).replace(/\.$/,'');
         const cents = text(el.querySelector('.a-price-fraction'));
         const value = text(el.querySelector('.a-offscreen')) ||
           (whole && cents ? '$'+whole+'.'+cents : text(el));
-        const match = value.match(/\$\s*[\d,]+(?:\.\d{1,2})?/);
-        if (match) return match[0].replace(/\s/g,'');
+        const match = value.match(/^\$\s*\d+(?:,\d{3})*(?:\.\d{1,2})?$/);
+        if (match) prices.add(match[0].replace(/\s/g,''));
       }
+      if (prices.size) return prices.size === 1 ? [...prices][0] : '';
     }
     const raw = root.dataset?.price;
-    return /^\d+(?:\.\d{1,2})?$/.test(raw || '') ? '$'+raw : '';
+    return !product && /^\d+(?:\.\d{1,2})?$/.test(raw || '') ? '$'+raw : '';
+  }
+  function quantity(root,kind) {
+    const product = kind === 'product';
+    const selectors = product
+      ? '#quantity,#buybox [name="quantity"],#quantity_feature_div .a-dropdown-prompt'
+      : '.sc-quantity-textfield,select[name="quantity"],input[name="quantity"],[data-testid="quantity"],' +
+        '.sc-quantity-label + span,.sc-quantity-stepper [data-a-selector="value"],.sc-quantity-dropdown .a-dropdown-prompt';
+    const controls = [...root.querySelectorAll(selectors)].filter(product ? current : visible);
+    const values = new Set(controls.map(el=>clean(el.value ?? text(el)).replace(/^(?:qty|quantity)\s*:?\s*/i,'')));
+    if (!values.size && root.dataset?.quantity) values.add(clean(root.dataset.quantity));
+    if (!values.size) return kind === 'listing' ? '1' : '';
+    const [value] = values;
+    return values.size === 1 && /^[1-9]\d{0,3}$/.test(value) ? value : '';
+  }
+  // The recap and Messages use exactly the same fields. Re-read on tap
+  // because the page can update a select's value without a DOM mutation.
+  function selection(root) {
+    const fields = new Map();
+    const selectors = '[id^="variation_"] .selection,#twister .selection,#twister-plus-inline-twister .selection,.inline-twister-dim-title-value,[id^="variation_"] select';
+    for (const choice of root.querySelectorAll(selectors)) {
+      if (!current(choice)) continue;
+      const value = text(choice.matches('select') ? choice.selectedOptions[0] : choice);
+      const box = choice.closest('[id^="variation_"],.inline-twister-row,.a-section');
+      const title = box?.querySelector('label,.a-form-label,.inline-twister-dim-title');
+      const label = text(title).replace(/:.*$/,'').trim();
+      if (title?.contains(choice) && !text(title).includes(':')) continue;
+      if (!value || value.length > 120 || /^(select|choose|see options)\b/i.test(value)) continue;
+      if (label && fields.has(label) && fields.get(label) !== value) return null;
+      fields.set(label || choice,value);
+    }
+    const options = [...fields].map(([key,val])=>typeof key === 'string' ? key+': '+val : val);
+    const qty = quantity(root,'product');
+    return {options,qty};
   }
   function item(root,kind) {
     const product = kind === 'product';
-    const inCart = kind === 'cart';
+    if (product) root = productRoot();
     const link = !product && root.querySelector('a[href*="/dp/"],a[href*="/gp/product/"],a[href*="/gp/aw/d/"]');
-    const id = product ? productId() : root.dataset.asin || link?.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
+    const id = product ? productId(root) : root.dataset.asin || link?.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
     if (!valid(id)) return null;
-    const title = first(root,product ? ['#productTitle','#title h1','h1#title'] : [
+    const title = product ? [...root.querySelectorAll('#productTitle,#title h1,h1#title')].find(current) : first(root,[
       '.sc-product-title .a-truncate-full','.sc-product-title','.sc-product-link h2','.sc-product-title-text','.sc-product-link .a-truncate-full',
       '[data-cy="title-recipe"] h2','h2','[data-product-title]']);
-    const name = text(title) || clean(title?.getAttribute('aria-label') || (!product && (link?.getAttribute('aria-label') || root.querySelector('img.s-image,img.sc-product-image')?.alt)));
-    const options = new Set();
-    const add = value => {
-      const v = clean(value);
-      if (v && v.length <= 120 && !/^(select|choose|see options)\b/i.test(v)) options.add(v);
-    };
+    const name = text(title) || clean(title?.getAttribute('aria-label') ||
+      (!product && (link?.getAttribute('aria-label') || root.querySelector('img.s-image,img.sc-product-image')?.alt)));
+    let options, qty;
     if (product) {
-      for (const choice of root.querySelectorAll('[id^="variation_"] .selection,#twister .selection,#twister-plus-inline-twister .selection,.inline-twister-dim-title-value,[id^="variation_"] select option:checked')) {
-        const box = choice.closest('[id^="variation_"],.inline-twister-row,.a-section');
-        const key = text(box?.querySelector('label,.a-form-label,.inline-twister-dim-title')).replace(/:$/,'');
-        const val = text(choice);
-        if (val) add(key && !key.includes(val) ? key+': '+val : val);
-      }
+      const chosen = selection(root);
+      if (!chosen) return null;
+      options = chosen.options.join(', ');
+      qty = chosen.qty;
     } else {
+      const values = new Set();
       for (const opt of root.querySelectorAll('.sc-product-variation,.sc-product-variation-item,[data-selected-option],.s-variation-selected,[data-cy="variation-recipe"] [aria-checked=true]')) {
-        if (!opt.querySelector('.sc-product-variation-item')) add(opt.getAttribute('data-selected-option') || opt.getAttribute('aria-label') || text(opt));
+        if (opt.querySelector('.sc-product-variation-item') || !visible(opt)) continue;
+        const value = clean(opt.getAttribute('data-selected-option') || opt.getAttribute('aria-label') || text(opt));
+        if (value && !/^(select|choose|see options)\b/i.test(value)) values.add(value);
       }
+      options = [...values].join(', ');
+      qty = quantity(root,kind);
     }
-    const q = first(root,product ? ['#quantity','#buybox [name="quantity"]','#quantity_feature_div .a-dropdown-prompt','#quantity_feature_div'] :
-      ['[data-a-selector="value"]','.sc-quantity-textfield','select[name="quantity"]','input[name="quantity"]','[data-testid="quantity"]','.sc-quantity-label + span','.a-dropdown-prompt']);
-    const qty = clean(q?.value || text(q) || root.dataset?.quantity).match(/\b[1-9]\d{0,3}\b/)?.[0] || (inCart ? '' : '1');
-    return {id,name:name.slice(0,220),price:priceOf(root,product),options:[...options].join(', ').slice(0,300),qty};
+    if (options.length > 300) return null;
+    return {id,name:name.slice(0,220),price:priceOf(root,product),options,qty};
   }
+  function refreshSelection(anchor) {
+    let recap = document.getElementById('family-selection');
+    const root = productRoot();
+    const chosen = document.getElementById('family-simple') && visible(anchor) && root.querySelector('#productTitle') &&
+      !anchor.parentElement.closest('button,a,label,[role=button]') && selection(root);
+    if (!chosen?.options.length || chosen.options.length > 5) {
+      recap?.remove();
+      return;
+    }
+    const lines = chosen.options.slice();
+    if (chosen.qty) lines.push('Quantity: '+chosen.qty);
+    if (!recap) {
+      recap = document.createElement('div');
+      recap.id = 'family-selection';
+    }
+    const summary = lines.join('\n');
+    if (recap.textContent !== summary) recap.textContent = summary;
+    if (anchor.previousElementSibling !== recap) anchor.before(recap);
+  }
+  let port, receive, updateButtons, unavailable = false;
   function connect(event) {
-    if (event.source !== null || event.data !== 'family-port-v1' || !event.ports.length) return;
+    if (event.source !== null || event.data !== expected || !event.ports.length) return;
     window.removeEventListener('message', connect);
-    const port = event.ports[0];
+    delete window.familySharePending;
+    window.familyShareInstalled = true;
+    port = event.ports[0];
+    port.onmessage = receive;
+    updateButtons();
+  }
+  function install() {
     const style = document.createElement('style');
     style.textContent = '[data-family-replaced]{display:none!important} .family-share{display:block!important;' +
       'position:static!important;clear:both;width:100%!important;max-width:100%;box-sizing:border-box;' +
@@ -135,7 +219,7 @@
         #sc-upsell,#sc-attach-warranty,#sc-gift-wrap,#sc-gift-option,#sc-cart-upsell,#sc-buy-box-gift-checkbox,
         .sc-list-item-save-for-later,.sc-action-save-for-later,.sc-action-share,.sc-action-compare,
         .sc-product-gift-wrap,.sc-product-delivery-promise-upsell,.sc-product-promo,.sc-product-coupon,
-        .sc-product-protection-plan,.sc-product-subscription-upsell,.sc-product-badge,
+        .sc-product-protection-plan,.sc-product-badge,
         [id^="sims-"],[id^="sponsoredProducts"],[data-name="Saved for later" i]) {display:none!important}
       [data-family-cart] .sc-list-item {overflow-wrap:anywhere;min-width:0;padding-block:8px!important;margin-block:4px!important}
       [data-family-cart] .sc-product-title:has(.a-truncate-full) .a-truncate-cut {display:none!important}
@@ -146,8 +230,9 @@
         [data-a-selector="decrement"]) {min-height:48px}
     `;
     (document.head || document.documentElement).append(style);
-    let recipient = '';
+    let recipient = '', revision = 0;
     function label(kind) {
+      if (!port) return unavailable ? 'Reload the page to share' : 'Connecting…';
       if (kind === 'settings') return 'Sharing settings';
       if (kind === 'cart') return recipient ? 'Send Cart to '+recipient : 'Share cart';
       if (kind === 'product') return recipient ? 'Ask '+recipient : 'Share product';
@@ -169,32 +254,92 @@
       btn.className = kind === 'settings' ? 'family-settings' : 'family-share';
       btn.dataset.familyKind = kind;
       btn.textContent = label(kind);
+      btn.disabled = !port;
       btn.addEventListener('click',e => {
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (!e.isTrusted) return;
+        if (!e.isTrusted || !port) return;
         if (kind === 'settings') return postOnce('settings');
         const cart = kind === 'cart';
         if (cart !== isCart() || (!cart && excluded())) return;
-        const items = cart ? selectedRows().map(row=>item(row,'cart')) : [item(host || document,kind)];
+        const rows = cart ? selectedRows() : [];
+        if (!rows || (cart && JSON.stringify(rows.map(rowKey)) !== lastSelection)) {
+          scanCart();
+          return postOnce('check-cart');
+        }
+        const items = cart ? rows.map(row=>item(row,'cart')) : [item(host,kind)];
         if (!items.length || items.some(x=>!x)) {
           postOnce(cart ? 'check-cart' : 'check-item');
           return;
         }
-        postOnce(JSON.stringify({kind,recipient,items}),
-          JSON.stringify([kind,recipient,items.map(x=>[x.id,x.qty,x.options])]));
+        postOnce(JSON.stringify({kind,recipient,revision,items}),
+          JSON.stringify([kind,recipient,revision,items.map(x=>[x.id,x.qty,x.options])]));
       });
       return btn;
     }
-    port.onmessage = event => {
+    receive = event => {
       if (typeof event.data !== 'string') return;
-      recipient = clean(event.data).slice(0,32);
-      // The fallback can be detached when the recipient changes.
-      spare.textContent = label("cart");
-      document.querySelectorAll('[data-family-kind]').forEach(btn=>{
-        btn.textContent = label(btn.dataset.familyKind);
-      });
+      // Native settings use a revision so changing a number under the
+      // same display name invalidates already-open shopping pages.
+      const update = event.data.match(/^(\d+)\n(.*)$/);
+      revision = update ? Number(update[1]) : 0;
+      recipient = clean(update ? update[2] : event.data).slice(0,32);
+      updateButtons();
     };
+    updateButtons = () => {
+      // These buttons can be detached when the recipient changes.
+      const buttons = new Set([spare,ask,settings,...document.querySelectorAll('[data-family-kind]')]);
+      for (const btn of buttons) {
+        btn.disabled = !port;
+        btn.textContent = label(btn.dataset.familyKind);
+      }
+    };
+    // display:none alone leaves the default submitter active on Enter.
+    // Track only the controls we disable and restore them on DOM reuse.
+    const guarded = new Map();
+    function suppress(anchor) {
+      if (!anchor.hasAttribute('data-family-replaced')) anchor.setAttribute('data-family-replaced','');
+      const owned = guarded.get(anchor) || new Set();
+      guarded.set(anchor,owned);
+      for (const el of owned) {
+        if (!anchor.contains(el)) {
+          el.disabled = false;
+          owned.delete(el);
+        }
+      }
+      const buttons = 'button,input[type=submit],input[type=image]';
+      const targets = anchor.matches(buttons) ? [anchor] : anchor.querySelectorAll(buttons);
+      for (const el of targets) {
+        if (el.disabled) continue;
+        el.disabled = true;
+        owned.add(el);
+      }
+    }
+    function release(anchor) {
+      if (!guarded.has(anchor)) return;
+      anchor.removeAttribute('data-family-replaced');
+      for (const el of guarded.get(anchor)) el.disabled = false;
+      guarded.delete(anchor);
+    }
+    function preventReplaced(e) {
+      let el = e.type === 'submit' ? e.submitter : e.target;
+      while (el && !guarded.has(el)) el = el.parentElement;
+      if (!el) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+    window.addEventListener('submit',preventReplaced,true);
+    window.addEventListener('click',preventReplaced,true);
+    function position(btn,anchor,after = false) {
+      if ((after ? anchor.nextElementSibling : anchor.previousElementSibling) === btn) return;
+      const focused = document.activeElement === btn;
+      if (after) anchor.after(btn);
+      else anchor.before(btn);
+      if (focused) btn.focus({preventScroll:true});
+    }
+    const rowKey = row=>[row.dataset.itemid,row.dataset.itemId,row.dataset.asin,
+      row.dataset.asin ? '' : row.querySelector('a[href*="/dp/"],a[href*="/gp/product/"],a[href*="/gp/aw/d/"]')?.pathname];
+    let lastSelection;
     const cartButtons = new Map();
     const settings = makeButton('settings');
     const status = document.createElement('div');
@@ -219,19 +364,20 @@
         }
       }
       for (const [a,btn] of cartButtons) {
-        if (anchors.has(a) && btn.nextElementSibling === a) continue;
+        if (anchors.has(a)) continue;
         btn.remove();
-        a.removeAttribute('data-family-replaced');
+        release(a);
         cartButtons.delete(a);
       }
       for (const a of anchors) {
-        if (cartButtons.has(a)) continue;
-        const btn = makeButton('cart');
-        a.setAttribute('data-family-replaced','');
-        a.before(btn);
+        suppress(a);
+        const btn = cartButtons.get(a) || makeButton('cart');
+        position(btn,a);
         cartButtons.set(a,btn);
       }
-      const rows = inCart ? selectedRows() : [];
+      const selection = inCart ? selectedRows() : [];
+      const rows = selection || [];
+      lastSelection = selection && JSON.stringify(rows.map(rowKey));
 
       const firstAnchor = [...cartButtons.values()].find(btn=>btn.getClientRects().length);
       const fallback = root && !firstAnchor && rows.length;
@@ -239,7 +385,8 @@
       if (!target) status.remove();
       else {
         const count = rows.length;
-        const summary = !count ? 'Select an item to share.' :
+        const summary = !selection ? 'Check your selected items before sharing.' :
+          !count ? 'Select an item to share.' :
           count + (count === 1 ? ' product selected.' : ' products selected.') +
           ' Review the text in Messages. This won’t place an order.';
         if (status.textContent !== summary) status.textContent = summary;
@@ -261,90 +408,158 @@
       } else settings.remove();
     }
     const spare = makeButton('cart');
-    const active = new Map();
-    function scan() {
-      scanCart();
-      const wanted = new Map();
-      function place(el,host,replace) {
-        if (!el) return;
-        const anchor = slot(el);
-        if (anchor.parentElement.closest('a,button,[role=button]')) return;
-        if (replace && anchor.querySelector('#add-to-cart-button,[name="submit.add-to-cart"]') && !host) return;
-        wanted.set(anchor,{host,replace});
-      }
-      if (!isCart() && !excluded()) document.querySelectorAll(card).forEach(host => {
-        if (!valid(host.dataset.asin)) return;
-        let options;
+    const listings = new Map();
+    function scanListing(host,enabled) {
+      let anchor, replace = false;
+      if (enabled && host.isConnected && host.matches(card) && valid(host.dataset.asin) &&
+          !host.closest('[hidden],[aria-hidden=true],.aok-hidden')) {
         for (const el of host.querySelectorAll(controls + ',[data-action="add-to-cart"]')) {
           if (el.closest(card) !== host || el.classList.contains('family-share')) continue;
           const kind = action(el);
-          if (kind === 'cart') { place(el,host,true); return; }
-          if (kind === 'options') options = el;
+          if (kind === 'cart') {
+            anchor = slot(el);
+            replace = true;
+            break;
+          }
+          if (kind === 'options') anchor = slot(el);
         }
-        // Never append directly to the card. MShop layers its children over the picture.
-        place(options || host.querySelector('[data-cy="price-recipe"],.a-price:not(.a-text-price)')?.closest('.a-row,[data-cy="price-recipe"]'),host,false);
-      });
-      if (!isCart() && !excluded() && valid(productId())) {
-        const scope = document.querySelector('#dp, #dp-container') || document;
-        const buys = new Set();
-        let cart;
+        // MShop layers direct children of the result on top of its photo.
+        anchor ||= host.querySelector('[data-cy="price-recipe"],.a-price:not(.a-text-price)')?.closest('.a-row,[data-cy="price-recipe"]');
+        if (anchor?.parentElement.closest('a,button,[role=button]')) anchor = null;
+      }
+      const old = listings.get(host);
+      if (old && (old.anchor !== anchor || old.replace !== replace)) {
+        release(old.anchor);
+        old.button.remove();
+        listings.delete(host);
+      }
+      if (!anchor) return;
+      if (replace) suppress(anchor);
+      const button = listings.get(host)?.button || makeButton('listing',host);
+      position(button,anchor,true);
+      listings.set(host,{button,anchor,replace});
+    }
+
+    let buys = new Set();
+    const ask = makeButton('product');
+    function scanProduct(enabled) {
+      const next = new Set();
+      let primary, fallback;
+      if (enabled) {
+        const scope = productRoot();
         for (const el of scope.querySelectorAll(controls + ',#buyNow_feature_div,#buyNow')) {
           if (el.closest(card + ',.a-carousel-card,[data-asin].s-result-item,.family-share')) continue;
           const kind = action(el);
+          if (!kind) continue;
+          const anchor = slot(el);
+          if (anchor.parentElement.closest('a,button,[role=button]')) continue;
           if (kind === 'buy') {
             if (el.matches('#buyNow_feature_div,#buyNow') && [...el.querySelectorAll(controls)]
                 .some(child => action(child) === 'buy')) continue;
-            const anchor = slot(el);
-            if (![...buys].some(other => other.contains(anchor))) buys.add(anchor);
-          } else if (kind === 'cart' && !cart) cart = el;
-        }
-        // Separate hiding Buy Now from positioning the single sharing action.
-        if (cart) place(cart,null,false);
-        for (const buy of buys) {
-          if (cart && buy.contains(cart)) continue;
-          place(buy,null,true);
-          const entry = wanted.get(buy);
-          if (entry && (cart || buy !== buys.values().next().value)) entry.hideOnly = true;
+            if (anchor.querySelector('#add-to-cart-button,[name="submit.add-to-cart"]')) continue;
+            if (![...next].some(other=>other.contains(anchor))) next.add(anchor);
+            if (!fallback && current(anchor.parentElement) && !anchor.matches('[hidden],[aria-hidden=true]')) fallback = anchor;
+          } else if (kind === 'cart' && current(anchor)) {
+            if (!primary || (!primary.closest('#buybox') && anchor.closest('#buybox')) ||
+                (!primary.matches('#add-to-cart-button') && anchor.matches('#add-to-cart-button'))) primary = anchor;
+          }
         }
       }
-      for (const [anchor,record] of active) {
-        const next = wanted.get(anchor);
-        if (next && next.host === record.host && next.replace === record.replace
-            && next.hideOnly === record.hideOnly
-            && (record.hideOnly || (record.host ? anchor.nextElementSibling : anchor.previousElementSibling) === record.button)) continue;
-        record.button?.remove();
-        anchor.removeAttribute('data-family-replaced');
-        active.delete(anchor);
-      }
-      for (const [anchor,{host,replace,hideOnly}] of wanted) {
-        if (active.has(anchor)) continue;
-        if (hideOnly) {
-          anchor.setAttribute('data-family-replaced','');
-          active.set(anchor,{host,replace,hideOnly});
-          continue;
-        }
-        const button = makeButton(host ? 'listing' : 'product',host);
-        if (replace) anchor.setAttribute('data-family-replaced','');
-        if (host) anchor.after(button);
-        else anchor.before(button);
-        active.set(anchor,{host,replace,button});
-      }
+      for (const buy of buys) if (!next.has(buy)) release(buy);
+      for (const buy of next) suppress(buy);
+      buys = next;
+      const anchor = primary || fallback;
+      if (anchor) position(ask,anchor);
+      else ask.remove();
+      refreshSelection(ask);
     }
-    let pending = false;
+
+    // Keep per-card work proportional to changed listings. Navigation and
+    // entering/leaving a cart invalidate the entire set of eligible cards.
+    let pending = false, full = true, lastPage, wasCart = false, wasProduct = false;
+    const dirty = new Set();
+    function scan() {
+      pending = false;
+      const inCart = isCart();
+      const enabled = !inCart && !excluded();
+      const product = enabled && !!(productPath() || document.querySelector('#productTitle'));
+      if (full || lastPage !== location.href || wasCart !== inCart) {
+        listings.forEach((_,host)=>dirty.add(host));
+        if (enabled) document.querySelectorAll(card).forEach(host=>dirty.add(host));
+      }
+      if (inCart || wasCart) scanCart();
+      for (const host of dirty) scanListing(host,enabled);
+      dirty.clear();
+      if (product || wasProduct) scanProduct(product);
+      full = false;
+      lastPage = location.href;
+      wasCart = inCart;
+      wasProduct = product;
+    }
     function schedule() {
-      if (pending) return;
-      pending = true;
-      requestAnimationFrame(() => { pending = false; scan(); });
+      if (!pending) {
+        pending = true;
+        requestAnimationFrame(scan);
+      }
     }
-    new MutationObserver(schedule).observe(document.documentElement, {
-      childList:true, subtree:true, attributes:true, attributeFilter:['data-asin','value','aria-label','aria-checked','checked','disabled','data-selected','data-isselected','data-is-selected','hidden','aria-hidden']
+    function collect(node) {
+      if (node.nodeType !== 1) return;
+      if (node.matches(card) || listings.has(node)) dirty.add(node);
+      node.querySelectorAll(card).forEach(host=>dirty.add(host));
+    }
+    new MutationObserver(records=>{
+      let refresh = false;
+      for (const r of records) {
+        const target = r.target.nodeType === 3 ? r.target.parentElement : r.target;
+        if (!target) continue;
+        const host = target.closest(card);
+        if (host) dirty.add(host);
+        if (listings.has(target)) dirty.add(target);
+        if (r.type === 'childList') {
+          r.removedNodes.forEach(collect);
+          r.addedNodes.forEach(collect);
+        } else if (r.type === 'attributes' && ['hidden','aria-hidden','class'].includes(r.attributeName) && !host) {
+          if (r.attributeName !== 'class' || /\baok-hidden\b/.test(r.oldValue) || target.classList.contains('aok-hidden')) collect(target);
+        }
+        if (r.attributeName === 'class' || r.attributeName === 'style') {
+          if (!wasCart && !wasProduct && !host) continue;
+          if (wasCart && !target.closest(cartRoots+','+cartRows) && !target.querySelector(cartRoots+','+cartRows)) continue;
+        }
+        refresh = true;
+      }
+      if (refresh || dirty.size) schedule();
+    }).observe(document.documentElement, {
+      childList:true, characterData:true, subtree:true, attributes:true, attributeOldValue:true,
+      attributeFilter:['data-asin','data-component-type','data-family-replaced','value','aria-label','aria-checked',
+        'checked','disabled','aria-disabled','data-selected','data-isselected','data-is-selected',
+        'data-removed','hidden','aria-hidden','class','style','id','name']
     });
     document.addEventListener('change',schedule,true);
-    window.addEventListener('popstate',schedule);
-    window.addEventListener('pageshow',schedule);
+    document.addEventListener('input',schedule,true);
+    const reset = ()=>{ full = true; schedule(); };
+    window.addEventListener('popstate',reset);
+    window.addEventListener('pageshow',reset);
+    window.addEventListener('resize',schedule);
     scan();
   }
+  // Keep the same listener across both native page callbacks. A single
+  // delayed retry switches the expected port so a late first one cannot win.
+  let expected = 'family-port-v1';
+  window.familySharePending = expired => {
+    if (expired) {
+      window.removeEventListener('message',connect);
+      delete window.familySharePending;
+      window.familyShareInstalled = true;
+      unavailable = true;
+      updateButtons();
+      return true;
+    }
+    if (expected !== 'family-port-v1') return false;
+    expected = 'family-port-retry-v1';
+    return true;
+  };
+  // Install the purchase guards even if Android is slow to deliver the port.
+  if (window.document) install();
   window.addEventListener('message', connect);
-  window.familyShareInstalled = true;
   return true;
 })();

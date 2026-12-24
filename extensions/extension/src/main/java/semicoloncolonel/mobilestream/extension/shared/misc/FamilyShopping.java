@@ -17,12 +17,14 @@ import android.webkit.WebView;
 import android.widget.EditText;
 import android.widget.Toast;
 import java.lang.ref.WeakReference;
+import java.util.Iterator;
 import java.util.Locale;
+import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.regex.Pattern;
 
 public final class FamilyShopping {
-    private static Uri origin(WebView view) {
+    static Uri origin(WebView view) {
         if (view == null || view.getUrl() == null) return null;
         Uri url = Uri.parse(view.getUrl());
         String host = url.getEncodedAuthority();
@@ -93,6 +95,7 @@ public final class FamilyShopping {
                 return;
             }
             if (!web.isShown() || root.getWidth() <= 0 || root.getHeight() <= 0) return;
+            restoreReusedControls(root);
             int[] point = new int[2];
             root.getLocationOnScreen(point);
             int bottom = point[1] + root.getHeight() * 3 / 4;
@@ -124,11 +127,11 @@ public final class FamilyShopping {
             "search_?(bar|box|field|header|container|toolbar|widget|view|layout)|nav_search|typeahead");
 
     private static boolean shortcut(String id, String label, boolean inBar) {
-        String words = id.replace('_', ' ') + " " + label;
-        if (PROTECTED.matcher(words).find()) return false;
-        if (DIRECT.matcher(words).find() || id.contains("amazonlens")) return true;
+        String name = id.replace('_', ' ');
+        if (PROTECTED.matcher(name + " " + label).find() || label.startsWith("search for ")) return false;
+        if (DIRECT.matcher(name).find() || DIRECT.matcher(label).matches() || id.contains("amazonlens")) return true;
         if (!inBar && !id.contains("search")) return false;
-        return EXTRA.matcher(words).find() || id.contains("camerabutton") || id.contains("voicesearch")
+        return EXTRA.matcher(name).find() || EXTRA.matcher(label).matches() || id.contains("camerabutton") || id.contains("voicesearch")
                 || id.contains("visualsearch") || id.contains("searchcamera");
     }
 
@@ -141,6 +144,47 @@ public final class FamilyShopping {
         return "";
     }
 
+    // Amazon can repurpose a toolbar view between screens. Remember only
+    // views we actually hid, never the query, label text or browsing state.
+    private static final WeakHashMap<View, WeakReference<View>> HIDDEN = new WeakHashMap<>();
+
+    private static String shortcutLabel(View view) {
+        CharSequence description = view.getContentDescription();
+        if (description == null && android.os.Build.VERSION.SDK_INT >= 26) {
+            description = view.getTooltipText();
+        }
+        return description == null ? "" : description.toString().trim().toLowerCase(Locale.US);
+    }
+
+    private static void hideControl(View target, View icon) {
+        if (target.getVisibility() != View.VISIBLE) return;
+        HIDDEN.put(target, icon == null ? null : new WeakReference<>(icon));
+        target.setVisibility(View.GONE);
+    }
+
+    private static void restoreReusedControls(View root) {
+        Iterator<Map.Entry<View, WeakReference<View>>> it = HIDDEN.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<View, WeakReference<View>> entry = it.next();
+            View target = entry.getKey();
+            if (target == null || target.getVisibility() != View.GONE) {
+                it.remove();
+                continue;
+            }
+            if (target.getRootView() != root) continue;
+            if (entry.getValue() == null) {
+                if (identifies(target, true, 6) && !identifies(target, false, 6)) continue;
+            } else {
+                View icon = entry.getValue().get();
+                if (icon != null && icon.getRootView() == root && shortcut(resourceName(icon), shortcutLabel(icon), true)
+                        && !PROTECTED.matcher(shortcutLabel(target)).find()
+                        && tapTarget(icon, root.getWidth()) == target) continue;
+            }
+            it.remove();
+            target.setVisibility(View.VISIBLE);
+        }
+    }
+
     // Never remove a composite search widget or a sibling button along with
     // the icon. Collapse its clickable wrapper only if it holds this one child.
     private static View tapTarget(View icon, int width) {
@@ -148,7 +192,7 @@ public final class FamilyShopping {
         while (!target.isClickable() && target.getParent() instanceof ViewGroup) {
             ViewGroup parent = (ViewGroup) target.getParent();
             if (parent instanceof WebView || parent.getChildCount() != 1 || parent.getWidth() > width / 3
-                    || PROTECTED.matcher(resourceName(parent).replace('_', ' ')).find()) break;
+                    || PROTECTED.matcher(resourceName(parent).replace('_', ' ') + " " + shortcutLabel(parent)).find()) break;
             target = parent;
         }
         return target.isClickable() ? target : icon;
@@ -177,12 +221,8 @@ public final class FamilyShopping {
         if (v.getWidth() > 0 && v.getWidth() <= width / 3 && pos[0] + v.getWidth() / 2 >= left + width / 2
                 && (group == null || group.getChildCount() == 0
                     || (group.getChildCount() == 1 && group.getChildAt(0) instanceof android.widget.ImageView))) {
-            String label = String.valueOf(v.getContentDescription()).toLowerCase(Locale.US);
-            if (android.os.Build.VERSION.SDK_INT >= 26 && v.getTooltipText() != null) {
-                label += " " + v.getTooltipText().toString().toLowerCase(Locale.US);
-            }
-            if (shortcut(id, label, inBar)) {
-                tapTarget(v, width).setVisibility(View.GONE);
+            if (shortcut(id, shortcutLabel(v), inBar)) {
+                hideControl(tapTarget(v, width), v);
                 return;
             }
         }
@@ -212,7 +252,7 @@ public final class FamilyShopping {
                         if (cart.getVisibility() == android.view.View.VISIBLE && cart.getWidth() > 0
                                 && cart.getRight() <= menu.getLeft() && cart.getBottom() > menu.getTop()
                                 && cart.getTop() < menu.getBottom() && identifies(cart, false, 6)) {
-                            menu.setVisibility(android.view.View.GONE);
+                            hideControl(menu, null);
                             return true;
                         }
                     }
@@ -240,35 +280,56 @@ public final class FamilyShopping {
         return false;
     }
 
+    // Page commit and finish may both fire. Only the document that installed
+    // the listener can request a retry, and only while it is still waiting.
+    private static final WeakHashMap<WebView, Object> CONNECTIONS = new WeakHashMap<>();
+
     public static void share(WebView view) {
         Uri site = origin(view);
         if (site == null || android.os.Build.VERSION.SDK_INT < 23) return;
         view.evaluateJavascript(Scripts.SHARE, result -> {
             if (!"true".equals(result) || !site.equals(origin(view))) return;
-            WebMessagePort[] pair = view.createWebMessageChannel();
-            WeakReference<WebView> owner = new WeakReference<>(view);
-            pair[0].setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
-                @Override public void onMessage(WebMessagePort port, WebMessage message) {
-                    WebView web = owner.get();
-                    String request = message.getData();
-                    if (web == null || !web.isShown() || !site.equals(origin(web))
-                            || request == null) return;
-                    Context context = web.getContext();
-                    while (!(context instanceof Activity) && context instanceof ContextWrapper) {
-                        context = ((ContextWrapper) context).getBaseContext();
-                    }
-                    if (!(context instanceof Activity)) context = web.getRootView().getContext();
-                    if (context instanceof Activity) {
-                        Activity activity = (Activity) context;
-                        if (!activity.isFinishing() && !activity.isDestroyed()) handle(activity, request, port);
-                    } else {
-                        Toast.makeText(web.getContext(), "Can't open Messages here", Toast.LENGTH_SHORT).show();
-                    }
+            Object attempt = new Object();
+            CONNECTIONS.put(view, attempt);
+            connect(view, site, attempt, false);
+        });
+    }
+
+    private static void connect(WebView view, Uri site, Object attempt, boolean retry) {
+        WebMessagePort[] pair = view.createWebMessageChannel();
+        WeakReference<WebView> owner = new WeakReference<>(view);
+        pair[0].setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+            @Override public void onMessage(WebMessagePort port, WebMessage message) {
+                WebView web = owner.get();
+                String request = message.getData();
+                if (web == null || !web.isShown() || !site.equals(origin(web))
+                        || request == null) return;
+                Context context = web.getContext();
+                while (!(context instanceof Activity) && context instanceof ContextWrapper) {
+                    context = ((ContextWrapper) context).getBaseContext();
+                }
+                if (!(context instanceof Activity)) context = web.getRootView().getContext();
+                if (context instanceof Activity) {
+                    Activity activity = (Activity) context;
+                    if (!activity.isFinishing() && !activity.isDestroyed()) handle(activity, request, port);
+                } else {
+                    Toast.makeText(web.getContext(), "Can't open Messages here", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        String key = retry ? "family-port-retry-v1" : "family-port-v1";
+        view.postWebMessage(new WebMessage(key, new WebMessagePort[]{pair[1]}), site);
+        sendLabel(pair[0], preferences(view.getContext()));
+        view.postDelayed(() -> {
+            if (CONNECTIONS.get(view) != attempt || !site.equals(origin(view))) return;
+            view.evaluateJavascript("window.familySharePending?.(" + retry + ")", waiting -> {
+                if (CONNECTIONS.get(view) != attempt || !site.equals(origin(view))) return;
+                if ("true".equals(waiting)) {
+                    pair[0].close();
+                    if (!retry) connect(view, site, attempt, true);
                 }
             });
-            view.postWebMessage(new WebMessage("family-port-v1", new WebMessagePort[]{pair[1]}), site);
-            sendLabel(pair[0], preferences(view.getContext()));
-        });
+        }, 1500L);
     }
 
     private static SharedPreferences preferences(Context context) {
@@ -282,7 +343,7 @@ public final class FamilyShopping {
 
     private static void sendLabel(WebMessagePort port, SharedPreferences prefs) {
         try {
-            port.postMessage(new WebMessage(displayName(prefs)));
+            port.postMessage(new WebMessage(prefs.getLong("revision", 0L) + "\n" + displayName(prefs)));
         } catch (IllegalStateException ignored) {
             // This page was closed while the dialog was open.
         }
@@ -292,7 +353,7 @@ public final class FamilyShopping {
         SharedPreferences prefs = preferences(activity);
         boolean settings = "settings".equals(request);
         if ("check-item".equals(request)) {
-            Toast.makeText(activity, "Open the product and try again.", Toast.LENGTH_LONG).show();
+            Toast.makeText(activity, "Check your options and open the item again.", Toast.LENGTH_LONG).show();
             return;
         }
         if ("check-cart".equals(request)) {
@@ -305,7 +366,8 @@ public final class FamilyShopping {
             try {
                 if (request.length() > 120000) throw new IllegalArgumentException();
                 org.json.JSONObject payload = new org.json.JSONObject(request);
-                if (!displayName(prefs).equals(payload.getString("recipient"))) {
+                if (!displayName(prefs).equals(payload.getString("recipient")) ||
+                        prefs.getLong("revision", 0L) != payload.getLong("revision")) {
                     sendLabel(port, prefs);
                     Toast.makeText(activity, "Recipient changed. Check the name and tap again.", Toast.LENGTH_LONG).show();
                     return;
@@ -383,7 +445,8 @@ public final class FamilyShopping {
                 phone.setError("Enter a full mobile number");
                 return;
             }
-            prefs.edit().putString("name", label).putString("recipient", value).apply();
+            prefs.edit().putString("name", label).putString("recipient", value)
+                    .putLong("revision", prefs.getLong("revision", 0L) + 1L).apply();
             dialog.dismiss();
             sendLabel(port, prefs);
             if (body != null) compose(activity, value, body);

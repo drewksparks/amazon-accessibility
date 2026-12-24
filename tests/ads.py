@@ -17,6 +17,8 @@ with sync_playwright() as p:
     browser = p.chromium.launch()
     page = browser.new_page()
     page.set_default_timeout(4000)
+    page.route('**/*',lambda r:r.fulfill(content_type='text/html',body='<main></main>'))
+    page.goto('https://www.amazon.com/s?k=sample')
     page.set_content("""
        <main style="font-size:32px"><p>Products</p>
          <div id="old"><div class="s-result-item AdHolder">Sponsored</div></div>
@@ -38,5 +40,12 @@ with sync_playwright() as p:
     page.locator('#new p').wait_for()
     assert page.locator('#next').bounding_box()['y'] > before
     assert page.locator('#mixed p').is_visible()
+    page.locator('#old div').evaluate("e=>e.classList.remove('AdHolder')")
+    page.locator('#old div').wait_for()
+    page.locator('#old div').evaluate("e=>e.classList.add('AdHolder')")
+    page.locator('#old').wait_for(state='hidden')
+    page.goto('https://www.amazon.com.example.org/')
+    page.add_script_tag(content=script)
+    assert not page.locator('#msp-hide-sponsored').count()
     print('Initial ad, late ad, mixed and recycled container checks passed')
     browser.close()

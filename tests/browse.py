@@ -15,6 +15,7 @@ product = """
 <style>html{font-size:32px;overflow-wrap:anywhere}body{margin:8px}#imageBlock img{max-width:100%}</style>
 <div id="dp">
   <h1 id="productTitle">Example</h1>
+  <input id="ASIN" type="hidden" value="B000000010">
   <div id="imageBlock">
     <a id="original" href="#example"><img alt="First" src="https://m.media-amazon.com/images/I/abc.large.jpg"></a>
     <img src="https://m.media-amazon.com/images/I/abc.duplicate.jpg">
@@ -84,6 +85,13 @@ with sync_playwright() as p:
     page.locator('#family-photos').wait_for(state='detached')
     launch.click()
     page.keyboard.press('Escape')
+    page.locator('#family-photos').wait_for(state='detached')
+    assert launch.evaluate("b=>b===document.activeElement")
+    launch.click()
+    page.locator('#ASIN').evaluate("el=>el.value='B000000011'")
+    page.locator('#family-photos').wait_for(state='detached')
+    launch.click()
+    page.locator('#original img').evaluate("el=>el.src='https://m.media-amazon.com/images/I/new.jpg'")
     page.locator('#family-photos').wait_for(state='detached')
     page.locator('#imageBlock').evaluate("e=>e.innerHTML='<a href=\"#fallback\">Gallery</a>'")
     launch.wait_for(state='detached')
