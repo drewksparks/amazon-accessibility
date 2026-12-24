@@ -138,9 +138,9 @@ public final class FamilyShopping {
             pair[0].setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
                 @Override public void onMessage(WebMessagePort port, WebMessage message) {
                     WebView web = owner.get();
-                    String id = message.getData();
+                    String request = message.getData();
                     if (web == null || !web.isShown() || !site.equals(origin(web))
-                            || id == null || !id.matches("[A-Z0-9]{10}")) return;
+                            || request == null) return;
                     Context context = web.getContext();
                     while (!(context instanceof Activity) && context instanceof ContextWrapper) {
                         context = ((ContextWrapper) context).getBaseContext();
@@ -148,42 +148,139 @@ public final class FamilyShopping {
                     if (!(context instanceof Activity)) context = web.getRootView().getContext();
                     if (context instanceof Activity) {
                         Activity activity = (Activity) context;
-                        if (!activity.isFinishing() && !activity.isDestroyed()) compose(activity, id);
+                        if (!activity.isFinishing() && !activity.isDestroyed()) handle(activity, request, port);
                     } else {
                         Toast.makeText(web.getContext(), "Can't open Messages here", Toast.LENGTH_SHORT).show();
                     }
                 }
             });
             view.postWebMessage(new WebMessage("family-port-v1", new WebMessagePort[]{pair[1]}), site);
+            sendLabel(pair[0], preferences(view.getContext()));
         });
     }
 
-    private static void compose(Activity activity, String id) {
-        SharedPreferences prefs = activity.getSharedPreferences("family-shopping", Context.MODE_PRIVATE);
-        String number = prefs.getString("recipient", "");
-        if (number.isEmpty()) {
-            EditText input = new EditText(activity);
-            input.setInputType(InputType.TYPE_CLASS_PHONE);
-            input.setHint("Drew's mobile number");
-            AlertDialog setup = new AlertDialog.Builder(activity)
-                    .setTitle("Set up Ask Drew")
-                    .setMessage("Save this number in the app and open a draft in Messages.")
-                    .setView(input).setNegativeButton("Cancel", null)
-                    .setPositiveButton("Save", null).show();
-            setup.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
-                String value = input.getText().toString().replaceAll("[ ().-]", "");
-                if (!value.matches("[+]?[0-9]{10,15}")) {
-                    input.setError("Enter a full mobile number");
-                    return;
-                }
-                prefs.edit().putString("recipient", value).apply();
-                setup.dismiss();
-                compose(activity, id);
-            });
+    private static SharedPreferences preferences(Context context) {
+        return context.getSharedPreferences("family-shopping", Context.MODE_PRIVATE);
+    }
+
+    private static String displayName(SharedPreferences prefs) {
+        // 0.3.0 saved only a number and always addressed Drew.
+        return prefs.getString("name", prefs.getString("recipient", "").isEmpty() ? "" : "Drew");
+    }
+
+    private static void sendLabel(WebMessagePort port, SharedPreferences prefs) {
+        try {
+            port.postMessage(new WebMessage(displayName(prefs)));
+        } catch (IllegalStateException ignored) {
+            // This page was closed while the dialog was open.
+        }
+    }
+
+    private static void handle(Activity activity, String request, WebMessagePort port) {
+        SharedPreferences prefs = preferences(activity);
+        boolean settings = "settings".equals(request);
+        if ("check-item".equals(request)) {
+            Toast.makeText(activity, "Open the product and try again.", Toast.LENGTH_LONG).show();
             return;
         }
+        if ("check-cart".equals(request)) {
+            Toast.makeText(activity, "Select items and let the cart finish loading, then try again.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        String body = null;
+        if (!settings) {
+            try {
+                if (request.length() > 120000) throw new IllegalArgumentException();
+                org.json.JSONObject payload = new org.json.JSONObject(request);
+                if (!displayName(prefs).equals(payload.getString("recipient"))) {
+                    sendLabel(port, prefs);
+                    Toast.makeText(activity, "Recipient changed. Check the name and tap again.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                body = draftBody(payload);
+            } catch (org.json.JSONException | IllegalArgumentException e) {
+                Toast.makeText(activity, "Unable to read the selection. Try fewer items or reload the page.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+        if (settings || prefs.getString("recipient", "").isEmpty()) setup(activity, prefs, body, port);
+        else compose(activity, prefs.getString("recipient", ""), body);
+    }
+
+    private static String field(org.json.JSONObject row, String key, int max) {
+        String value = row.optString(key, "").replaceAll("[\\p{Cntrl}\\p{Cf}]+", " ").trim();
+        if (value.length() > max) throw new IllegalArgumentException();
+        return value;
+    }
+
+    private static String draftBody(org.json.JSONObject data) throws org.json.JSONException {
+        org.json.JSONArray items = data.getJSONArray("items");
+        String kind = data.getString("kind");
+        boolean cart = "cart".equals(kind);
+        if (!cart && !"listing".equals(kind) && !"product".equals(kind)) throw new IllegalArgumentException();
+        if (items.length() == 0 || (!cart && items.length() != 1)) throw new IllegalArgumentException();
+        StringBuilder text = new StringBuilder(cart
+                ? "Can you look at these items in my cart?" : "What do you think of this?");
+        for (int n = 0; n < items.length(); n++) {
+            org.json.JSONObject row = items.getJSONObject(n);
+            String id = row.getString("id");
+            String name = field(row, "name", 220);
+            String price = field(row, "price", 32);
+            String options = field(row, "options", 300);
+            String qty = field(row, "qty", 4);
+            ShoppingText.append(text, cart ? n + 1 : 0, id, name, price, options, qty);
+        }
+        return text.toString();
+    }
+
+    private static void setup(Activity activity, SharedPreferences prefs, String body, WebMessagePort port) {
+        android.widget.LinearLayout fields = new android.widget.LinearLayout(activity);
+        fields.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = Math.round(18 * activity.getResources().getDisplayMetrics().density);
+        fields.setPadding(pad, pad / 2, pad, 0);
+        EditText name = new EditText(activity);
+        name.setSingleLine(true);
+        name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        name.setHint("Display name");
+        name.setText(displayName(prefs));
+        EditText phone = new EditText(activity);
+        phone.setInputType(InputType.TYPE_CLASS_PHONE);
+        phone.setHint("Mobile number");
+        phone.setText(prefs.getString("recipient", ""));
+        name.setContentDescription("Recipient name");
+        phone.setContentDescription("Mobile number");
+        fields.addView(name);
+        fields.addView(phone);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        scroll.addView(fields);
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("Sharing settings")
+                .setMessage("The name appears on Amazon buttons. You send the text in Messages.")
+                .setView(scroll).setNegativeButton("Cancel", null)
+                .setPositiveButton(body == null ? "Save" : "Continue", null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            String label = name.getText().toString().trim().replaceAll("\\s+", " ");
+            String value = phone.getText().toString().replaceAll("[ ().-]", "");
+            if (label.isEmpty() || label.length() > 32 || label.matches(".*[\\p{Cntrl}\\p{Cf}].*")) {
+                name.setError("Enter a name up to 32 characters");
+                return;
+            }
+            if (!value.matches("[+]?[0-9]{10,15}")) {
+                phone.setError("Enter a full mobile number");
+                return;
+            }
+            prefs.edit().putString("name", label).putString("recipient", value).apply();
+            dialog.dismiss();
+            sendLabel(port, prefs);
+            if (body != null) compose(activity, value, body);
+        });
+    }
+
+    private static void compose(Activity activity, String number, String body) {
         Intent draft = new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null));
-        draft.putExtra("sms_body", "What do you think of this? https://www.amazon.com/dp/" + id);
+        draft.putExtra("sms_body", body);
         try {
             activity.startActivity(draft);
         } catch (android.content.ActivityNotFoundException | SecurityException e) {

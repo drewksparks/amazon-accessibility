@@ -1,6 +1,6 @@
 {
-  "version": "0.3.1",
-  "created_at": "2026-12-24T14:31:27",
-  "description": "Compact search results and hide extra image, search and menu buttons in Simple browsing. Experimental US layouts.",
-  "download_url": "https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-0.3.1.mpp"
+  "version": "0.4.0",
+  "created_at": "2026-12-24T14:45:43",
+  "description": "Shopping assistant replaces Ask Drew. Set a recipient on first use or in cart Sharing settings. Share selected cart items and product details as text drafts. Experimental US layouts.",
+  "download_url": "https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-0.4.0.mpp"
 }

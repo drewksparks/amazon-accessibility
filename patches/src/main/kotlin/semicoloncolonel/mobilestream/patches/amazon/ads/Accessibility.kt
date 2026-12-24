@@ -30,7 +30,7 @@ val largeTextPatch = shoppingPatch(
 
 @Suppress("unused")
 val askDrewPatch = shoppingPatch(
-    "Ask Drew", "Replace search Add to cart and product Buy Now with text shortcuts.", "share"
+    "Shopping assistant", "Share products and the selected cart by text. Set the recipient on first use.", "share"
 )
 
 @Suppress("unused")
