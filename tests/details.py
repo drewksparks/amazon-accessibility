@@ -54,13 +54,15 @@ with sync_playwright() as p:
     page.evaluate("""()=>{
       const c = new MessageChannel();
       window.nativePort = c.port1;
-      dispatchEvent(new MessageEvent('message',{data:'family-port-v1',ports:[c.port2]}));
+      window.familySharePending('family-port-1');
+      dispatchEvent(new MessageEvent('message',{data:'family-port-1',ports:[c.port2]}));
     }""")
     recap = page.locator('#family-selection')
     recap.wait_for()
     assert recap.count() == 1
     assert recap.text_content() == 'Color: Red\nSize: Small\nQuantity: 1'
-    assert page.locator('#family-selection + .family-share + #add-to-cart-button').is_visible()
+    assert page.locator('#family-selection + .family-share').is_visible()
+    assert not page.locator('#add-to-cart-button').is_visible()
     for width in (280, 320, 344, 412):
         page.set_viewport_size(dict(width=width, height=800))
         assert recap.evaluate('e => e.scrollWidth <= e.clientWidth && e.offsetWidth <= innerWidth')
@@ -92,7 +94,7 @@ with sync_playwright() as p:
       document.querySelector('#variation_size_name').remove();
     }""")
     recap.wait_for(state='detached')
-    assert page.locator('#add-to-cart-button').is_visible()
+    assert page.locator('.family-share').is_visible() and not page.locator('#add-to-cart-button').is_visible()
     page.evaluate("""() => {
       document.querySelector('#quantity').value = '1';
       document.querySelector('#buybox').insertAdjacentHTML('beforebegin',

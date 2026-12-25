@@ -1,17 +1,21 @@
 (() => {
   if (!['https://www.amazon.com','https://amazon.com'].includes(location.origin)
       || window.familyShareInstalled || window.familySharePending) return false;
-  const card = '[data-component-type="s-search-result"][data-asin]';
+  const result = '[data-component-type="s-search-result"],.s-result-item[data-asin]';
+  const card = ':is('+result+',.a-carousel-card,.a-carousel > li,li[data-asin],article[data-asin],[data-index][data-asin],[data-cy="product-card"],[data-component-type="s-product-card"],[data-testid="product-card"])';
+  const productLinks = 'a[href*="/dp/"],a[href*="/gp/product/"],a[href*="/gp/aw/d/"]';
+  const headings = '[data-cy="title-recipe"] h2,h2,[data-product-title],.s-title,[data-cy="title-recipe"],[role=heading]';
   const off = new Set((window.document?.documentElement.getAttribute('data-family-off') || '').split(' '));
   const guard = !off.has('guard');
   const valid = id => typeof id === 'string' && /^[A-Z0-9]{10}$/.test(id);
   const excluded = () => /^\/(?:gp\/(?:cart|buy)|cart|checkout)(?:\/|$)/.test(location.pathname);
-  const productPath = () => location.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
+  const productPath = (url = location) => ['https://www.amazon.com','https://amazon.com'].includes(url.origin)
+    && url.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
   const controls = 'input:not([type=hidden]),button,a,[role=button],.a-button,.a-button-text';
   function action(el) {
-    const label = (el.getAttribute('aria-label') || el.value || el.textContent || '')
+    const label = String(el.getAttribute('aria-label') || el.value || el.textContent || '')
       .trim().replace(/\s+/g,' ').toLowerCase();
-    if (el.matches('#add-to-cart-button,[name="submit.add-to-cart"],[data-action="add-to-cart"]')
+    if (el.matches('#add-to-cart-button,[name="submit.add-to-cart"],[data-action="add-to-cart"],#sticky-add-to-cart-button,#sticky-atc-button')
         || /^add to cart(?:\b|$)/.test(label)) return 'cart';
     if (el.matches('#buy-now-button,[name="submit.buy-now"],[name="submit.buyNow"],#buyNow_feature_div,#buyNow')
         || /^buy now(?:\b|$)/.test(label)) return 'buy';
@@ -32,6 +36,19 @@
       const el = root.querySelector(selector);
       if (el) return el;
     }
+  }
+  const own = (host,selector) => [...host.querySelectorAll(selector)].find(el=>el.closest(card) === host);
+  function listingId(host) {
+    // An explicitly blank ASIN often means a recycled row is still loading.
+    if (host.hasAttribute('data-asin')) return host.dataset.asin;
+    const ids = new Set();
+    for (const el of host.querySelectorAll(productLinks+',[data-asin]')) {
+      if (el.closest(card) !== host) continue;
+      const linked = el.matches('a') && productPath(el);
+      if (linked) ids.add(linked);
+      if (el.hasAttribute('data-asin')) ids.add(el.dataset.asin);
+    }
+    if (ids.size === 1) return [...ids][0];
   }
   // Hidden fields are legitimate ASIN carriers, but a hidden copy of a
   // purchase form or an inactive offer is not the current selection.
@@ -99,11 +116,14 @@
     for (const selector of candidates) {
       const prices = new Set();
       for (const el of root.querySelectorAll(selector)) {
-        if (el.closest('.a-text-price,del,s,.a-carousel-card') || !(product ? current(el) : visible(el))) continue;
+        if (el.closest('.a-text-price,del,s') || !(product ? current(el) : visible(el))) continue;
+        if (!product && (root.matches(card) ? el.closest(card) !== root : el.closest('.a-carousel-card'))) continue;
         const whole = text(el.querySelector('.a-price-whole')).replace(/\.$/,'');
         const cents = text(el.querySelector('.a-price-fraction'));
-        const value = text(el.querySelector('.a-offscreen')) ||
-          (whole && cents ? '$'+whole+'.'+cents : text(el));
+        const split = /^\d+(?:,\d{3})*$/.test(whole) && /^\d{2}$/.test(cents);
+        // A partially updated fraction must never become more dollars.
+        const value = split ? '$'+whole+'.'+cents :
+          text(el.querySelector('.a-offscreen')) || (el.querySelector('.a-price-fraction') ? '' : text(el));
         const match = value.match(/^\$\s*\d+(?:,\d{3})*(?:\.\d{1,2})?$/);
         if (match) prices.add(match[0].replace(/\s/g,''));
       }
@@ -118,7 +138,8 @@
       ? '#quantity,#buybox [name="quantity"],#quantity_feature_div .a-dropdown-prompt'
       : '.sc-quantity-textfield,select[name="quantity"],input[name="quantity"],[data-testid="quantity"],' +
         '.sc-quantity-label + span,.sc-quantity-stepper [data-a-selector="value"],.sc-quantity-dropdown .a-dropdown-prompt';
-    const controls = [...root.querySelectorAll(selectors)].filter(product ? current : visible);
+    const controls = [...root.querySelectorAll(selectors)].filter(el=>product ? current(el) :
+      visible(el) && (kind !== 'listing' || el.closest(card) === root));
     const values = new Set(controls.map(el=>clean(el.value ?? text(el)).replace(/^(?:qty|quantity)\s*:?\s*/i,'')));
     if (!values.size && root.dataset?.quantity) values.add(clean(root.dataset.quantity));
     if (!values.size) return kind === 'listing' ? '1' : '';
@@ -183,24 +204,26 @@
   function item(root,kind) {
     const product = kind === 'product';
     if (product) root = productRoot();
-    const link = !product && root.querySelector('a[href*="/dp/"],a[href*="/gp/product/"],a[href*="/gp/aw/d/"]');
-    const id = product ? productId(root) : root.dataset.asin || link?.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
+    const listing = kind === 'listing';
+    const link = listing ? own(root,productLinks) : !product && root.querySelector(productLinks);
+    const id = product ? productId(root) : listing ? listingId(root) : root.dataset.asin || (link && productPath(link));
     if (!valid(id)) return null;
-    const title = product ? [...root.querySelectorAll('#productTitle,#title h1,h1#title')].find(current) : first(root,[
+    const title = product ? [...root.querySelectorAll('#productTitle,#title h1,h1#title')].find(current) :
+      listing ? own(root,'h2,[data-product-title]') || own(root,headings) : first(root,[
       '.sc-product-title .a-truncate-full','.sc-product-title','.sc-product-link h2','.sc-product-title-text','.sc-product-link .a-truncate-full',
       '[data-cy="title-recipe"] h2','h2','[data-product-title]']);
     // While a listing is being recycled, its title/photo can still link to
     // the old item. Wait for the explicit product identifiers to agree.
-    if (kind === 'listing') {
+    if (listing) {
       const links = [title?.closest('a[href]'), title?.querySelector('a[href]'),
-        root.querySelector('img.s-image')?.closest('a[href]')];
+        own(root,'img.s-image,img')?.closest('a[href]')];
       for (const a of links) {
-        const linked = a?.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
+        const linked = a && productPath(a);
         if (linked && linked !== id) return null;
       }
     }
     const name = text(title) || clean(title?.getAttribute('aria-label') ||
-      (!product && (link?.getAttribute('aria-label') || root.querySelector('img.s-image,img.sc-product-image')?.alt)));
+      (!product && (link?.getAttribute('aria-label') || (listing ? own(root,'img.s-image,img') : root.querySelector('img.sc-product-image'))?.alt)));
     let options, qty;
     if (product) {
       const chosen = selection(root);
@@ -233,15 +256,24 @@
     if (recap.textContent !== summary) recap.textContent = summary;
     if (anchor.previousElementSibling !== recap) anchor.before(recap);
   }
-  let port, receive, updateButtons, unavailable = false;
+  let port, candidate, expected, receive, updateButtons, timeout, unavailable = false;
   function connect(event) {
-    if (event.source !== null || event.data !== expected || !event.ports.length) return;
-    window.removeEventListener('message', connect);
-    delete window.familySharePending;
-    window.familyShareInstalled = true;
-    port = event.ports[0];
-    port.onmessage = receive;
-    updateButtons();
+    if (event.source !== null || !expected || event.data !== expected || !event.ports?.length) return;
+    event.stopImmediatePropagation();
+    expected = null;
+    const incoming = candidate = event.ports[0];
+    // A transferred port alone does not prove the other end is still alive.
+    incoming.onmessage = message => {
+      if (candidate !== incoming || typeof message.data !== 'string' || !clean(message.data)) return;
+      clearTimeout(timeout);
+      window.removeEventListener('message',connect,true);
+      delete window.familySharePending;
+      window.familyShareInstalled = true;
+      port = incoming;
+      port.onmessage = receive;
+      receive(message);
+      port.postMessage('ready');
+    };
   }
   function install() {
     const style = document.createElement('style');
@@ -259,6 +291,14 @@
         background:#08365a!important;color:white!important;border-color:#05243c!important
       }
       .family-share:disabled {opacity:.8}
+      .family-share[data-sticky] {margin:0;padding:6px;min-height:48px}
+      .family-share[data-sticky]::after {display:none}
+      .family-share[data-sticky="fixed"] {
+        position:fixed!important;inset:auto 0 0!important;z-index:1000
+      }
+      [data-family-sticky-host],[data-family-sticky-host] :is(div,form,section):has(.family-share[data-sticky="bar"]) {
+        height:auto!important;max-height:none!important;min-height:48px
+      }
       .family-options {
         font:600 max(18px,.9rem)/1.35 sans-serif;color:#123b58;background:#edf6fc;
         padding:4px 8px;margin:4px 0;overflow-wrap:anywhere;white-space:normal;box-sizing:border-box
@@ -297,7 +337,7 @@
     (document.head || document.documentElement).append(style);
     let recipient = '', revision = 0;
     function label(kind) {
-      if (!port) return unavailable ? 'Reload the page to share' : 'Connecting…';
+      if (!port && unavailable) return 'Go back and reopen to share';
       if (kind === 'settings') return 'Sharing settings';
       if (kind === 'options') return 'Shopping settings';
       if (kind === 'cart') return recipient ? 'Send my cart to '+recipient : 'Share cart';
@@ -308,6 +348,7 @@
       const kind = btn.dataset.familyKind;
       const title = label(kind);
       btn.disabled = !port;
+      btn.setAttribute('aria-busy',String(!port && !unavailable));
       btn.textContent = title;
       btn.setAttribute('aria-label',title);
       if (port && (kind === 'listing' || kind === 'product')) {
@@ -335,39 +376,48 @@
         e.preventDefault();
         e.stopImmediatePropagation();
         if (!e.isTrusted || !port) return;
-        if (kind === 'settings' || kind === 'options') return postOnce(kind);
-        if (kind === 'product' && recheck()) {
-          const root = productRoot();
-          const key = JSON.stringify([productId(root),selection(root)]);
-          if (saved.review !== key) {
-            saved.review = key;
-            saved.time = performance.now();
-            previous.focus();
-            return;
-          }
-          if (performance.now()-saved.time < 1200) return;
-          saved = null;
-          previous.remove();
-        }
-        const cart = kind === 'cart';
-        if (cart !== isCart() || (!cart && excluded())) return;
-        const rows = cart ? selectedRows() : [];
-        if (!rows || (cart && JSON.stringify(rows.map(rowKey)) !== lastSelection)) {
-          scanCart();
-          return postOnce('check-cart');
-        }
-        const items = cart ? rows.map(row=>item(row,'cart')) : [item(host,kind)];
-        if (!items.length || items.some(x=>!x)) {
-          postOnce(cart ? 'check-cart' : 'check-item');
-          return;
-        }
-        postOnce(JSON.stringify({kind,recipient,revision,items}),
-          JSON.stringify([kind,recipient,revision,items.map(x=>[x.id,x.qty,x.options])]));
+        share(kind,host);
       });
       return btn;
     }
+    function share(kind,host) {
+      if (kind === 'settings' || kind === 'options') return postOnce(kind);
+      if (kind === 'product' && recheck()) {
+        const root = productRoot();
+        const key = JSON.stringify([productId(root),selection(root)]);
+        if (saved.review !== key) {
+          saved.review = key;
+          saved.time = performance.now();
+          previous.focus();
+          return;
+        }
+        if (performance.now()-saved.time < 1200) return;
+        saved = null;
+        previous.remove();
+      }
+      const cart = kind === 'cart';
+      if (cart !== isCart() || (!cart && excluded())) return;
+      const rows = cart ? selectedRows() : [];
+      if (!rows || (cart && JSON.stringify(rows.map(rowKey)) !== lastSelection)) {
+        scanCart();
+        return postOnce('check-cart');
+      }
+      const items = cart ? rows.map(row=>item(row,'cart')) : [item(host,kind)];
+      if (!items.length || items.some(x=>!x)) {
+        postOnce(cart ? 'check-cart' : 'check-item');
+        return;
+      }
+      postOnce(JSON.stringify({kind,recipient,revision,items}),
+        JSON.stringify([kind,recipient,revision,items.map(x=>[x.id,x.qty,x.options])]));
+    }
     receive = event => {
       if (typeof event.data !== 'string') return;
+      // Only the native end of this port can request a tap from the app's
+      // bottom bar. Re-read the page just as for an inline product tap.
+      if (event.data === 'tap-product') {
+        if (productPath() && ask.isConnected && !document.hidden) share('product');
+        return;
+      }
       // Native settings use a revision so changing a number under the
       // same display name invalidates already-open shopping pages.
       const update = event.data.match(/^(\d+)\n(.*)$/);
@@ -377,7 +427,7 @@
     };
     updateButtons = () => {
       // These buttons can be detached when the recipient changes.
-      const buttons = new Set([spare,ask,settings,optionsButton,...cartButtons.values(),...document.querySelectorAll('[data-family-kind]')]);
+      const buttons = new Set([spare,ask,sticky,settings,optionsButton,...cartButtons.values(),...document.querySelectorAll('[data-family-kind]')]);
       buttons.forEach(showLabel);
     };
     // display:none alone leaves the default submitter active on Enter.
@@ -538,6 +588,17 @@
     }
     const spare = makeButton('cart');
     const listings = new Map();
+    function listingAnchor(host) {
+      for (const selector of ['[data-cy="price-recipe"],.a-price:not(.a-text-price)',headings,productLinks]) {
+        const node = own(host,selector);
+        if (!node) continue;
+        // Do not put a button inside a product link or outside its own card.
+        const row = node.closest('.a-row,[data-cy="price-recipe"]');
+        const target = row && host.contains(row) && row !== host ? row : node;
+        const anchor = target.closest('a,button,[role=button],label') || target;
+        if (anchor !== host && anchor.closest(card) === host && visible(anchor)) return anchor;
+      }
+    }
     function scanListing(host,enabled) {
       // Cloning a row copies button markup without the live click listener.
       // Only keep the instance we created for this exact result.
@@ -546,24 +607,29 @@
         if (btn !== old?.button && btn.closest(card) === host) btn.remove();
       }
       let anchor, replace = false;
-      if (enabled && host.isConnected && host.matches(card) && valid(host.dataset.asin) &&
+      const search = /^\/(?:s|gp\/aw\/s)(?:\/|$)/.test(location.pathname);
+      if (enabled && host.isConnected && host.matches(card) && (host.matches(result) || search) &&
+          valid(listingId(host)) &&
           !host.closest('[hidden],[aria-hidden=true],.aok-hidden')) {
         for (const el of host.querySelectorAll(controls + ',[data-action="add-to-cart"]')) {
           if (el.closest(card) !== host || el.classList.contains('family-share')) continue;
           const kind = action(el);
+          if (!kind) continue;
+          const target = slot(el);
+          if (target === host || target.closest(card) !== host || target.parentElement.closest('a,button,[role=button],label') ||
+              target.closest('[hidden],[aria-hidden=true],.aok-hidden') || target.style.display === 'none') continue;
           if (kind === 'cart') {
-            anchor = slot(el);
+            anchor = target;
             replace = true;
             break;
           }
-          if (kind === 'options') anchor = slot(el);
+          if (kind === 'options') anchor = target;
         }
         // MShop layers direct children of the result on top of its photo.
-        anchor ||= host.querySelector('[data-cy="price-recipe"],.a-price:not(.a-text-price)')?.closest('.a-row,[data-cy="price-recipe"]');
-        if (anchor?.parentElement.closest('a,button,[role=button]')) anchor = null;
+        anchor ||= listingAnchor(host);
         summarize(host,anchor);
       }
-      else host.querySelector('.family-options')?.remove();
+      else own(host,'.family-options')?.remove();
       if (old && (old.anchor !== anchor || old.replace !== replace)) {
         release(old.anchor);
         old.button.remove();
@@ -576,8 +642,10 @@
       listings.set(host,{button,anchor,replace});
     }
 
-    let buys = new Set();
+    let productGuards = new Set();
+    let stickyHost;
     const ask = makeButton('product');
+    const sticky = makeButton('product');
     // Preserve the page's own selection on Back. Never click a swatch, edit a
     // purchase form or silently share changed options after a cached return.
     let saved;
@@ -617,35 +685,81 @@
     document.addEventListener('change',e=>{
       if (e.isTrusted && e.target.closest('#quantity,#buybox [name="quantity"],#twister,[id^="variation_"]')) saved = null;
     },true);
+    function stickySlot(anchor) {
+      for (let el = anchor; el && el !== document.body; el = el.parentElement) {
+        const pos = getComputedStyle(el).position;
+        if (pos === 'fixed' || pos === 'sticky') return el;
+      }
+      return anchor.closest('[id*="sticky" i],[class*="sticky" i],[data-cy*="sticky" i]');
+    }
     function scanProduct(enabled) {
       const next = new Set();
-      let primary, fallback;
+      let primary, fallback, bar, container, detail;
+      // Amazon sometimes clones the entire form, including our disabled
+      // placeholder. Clones have neither the port nor a live click handler.
+      for (const btn of document.querySelectorAll('[data-family-kind="product"]')) {
+        if (btn !== ask && btn !== sticky) btn.remove();
+      }
       if (enabled) {
         const scope = productRoot();
-        for (const el of scope.querySelectorAll(controls + ',#buyNow_feature_div,#buyNow')) {
-          if (el.closest(card + ',.a-carousel-card,[data-asin].s-result-item,.family-share')) continue;
+        for (const el of document.querySelectorAll(controls + ',[data-action="add-to-cart"],#buyNow_feature_div,#buyNow')) {
+          if (el.closest(card + ',.family-share,[id^="sims-"],[data-csa-c-slot-id*="recommend" i],#similarities_feature_div,#sponsoredProducts_feature_div')) continue;
           const kind = action(el);
-          if (!kind) continue;
+          if (kind !== 'cart' && kind !== 'buy') continue;
           const anchor = slot(el);
-          if (anchor.parentElement.closest('a,button,[role=button]')) continue;
+          if (anchor.parentElement.closest('a,button,[role=button],label') ||
+              anchor.querySelector('#quantity,#productTitle,select,[role=switch],input[type=radio]') ||
+              [...next].some(other=>other.contains(anchor))) continue;
+          const floating = stickySlot(anchor);
+          if (!scope.contains(anchor) && !floating && !anchor.closest('#buybox,#add-to-cart-button,#buy-now-button')) continue;
+          // Suppressed controls have no rects. Test the surrounding offer
+          // too, so hiding a submitter never alternates with restoring it.
+          const active = current(anchor.parentElement) && !anchor.matches('[hidden],[aria-hidden=true],.aok-hidden') &&
+            anchor.style.display !== 'none' && anchor.style.visibility !== 'hidden';
           if (kind === 'buy') {
             if (el.matches('#buyNow_feature_div,#buyNow') && [...el.querySelectorAll(controls)]
                 .some(child => action(child) === 'buy')) continue;
             if (anchor.querySelector('#add-to-cart-button,[name="submit.add-to-cart"]')) continue;
-            if (![...next].some(other=>other.contains(anchor))) next.add(anchor);
-            if (!fallback && current(anchor.parentElement) && !anchor.matches('[hidden],[aria-hidden=true]')) fallback = anchor;
-          } else if (kind === 'cart' && current(anchor)) {
-            if (!primary || (!primary.closest('#buybox') && anchor.closest('#buybox')) ||
+            if (guard) next.add(anchor);
+            if (!fallback && active && !floating) fallback = anchor;
+          } else {
+            next.add(anchor);
+            if (!active) continue;
+            if (floating) {
+              if (!bar) {
+                bar = anchor;
+                if (anchor !== floating) container = floating;
+                sticky.dataset.sticky = container ? 'bar' : 'fixed';
+              }
+            } else if (!primary || (!primary.closest('#buybox') && anchor.closest('#buybox')) ||
                 (!primary.matches('#add-to-cart-button') && anchor.matches('#add-to-cart-button'))) primary = anchor;
           }
         }
+        if (!primary && !fallback && productPath()) {
+          // Listings without a buy box still have a shareable product link.
+          detail = ['#availability','#corePrice_feature_div','#productTitle','#title h1']
+            .map(selector=>scope.querySelector(selector)).find(current);
+          detail = detail?.closest('a,button,[role=button]') || detail;
+          if (!current(detail)) detail = null;
+        }
       }
-      for (const buy of buys) if (!next.has(buy)) release(buy);
-      if (guard) for (const buy of next) suppress(buy);
-      buys = next;
-      const anchor = primary || fallback;
-      if (anchor) position(ask,anchor);
-      else ask.remove();
+      for (const target of productGuards) if (!next.has(target)) release(target);
+      for (const target of next) suppress(target);
+      productGuards = next;
+      if (container !== stickyHost) {
+        stickyHost?.removeAttribute('data-family-sticky-host');
+        stickyHost = container;
+        stickyHost?.setAttribute('data-family-sticky-host','');
+      }
+      if (bar) position(sticky,bar);
+      else sticky.remove();
+      if (primary || fallback) position(ask,primary || fallback);
+      else if (detail) {
+        // The recap belongs between the detail and the button.
+        if (detail.nextElementSibling === previous) detail = previous;
+        if (detail.nextElementSibling?.id === 'family-selection') detail = detail.nextElementSibling;
+        position(ask,detail,true);
+      } else ask.remove();
       refreshSelection(ask);
       if (!enabled || saved?.url !== location.href) saved = null;
       recheck();
@@ -709,7 +823,7 @@
       childList:true, characterData:true, subtree:true, attributes:true, attributeOldValue:true,
       attributeFilter:['data-asin','data-component-type','data-family-replaced','value','aria-label','aria-checked',
         'checked','disabled','aria-disabled','data-selected-option','data-selected-size','data-selected-color','data-selected-model','data-selected-pack-count','data-selected','data-isselected','data-is-selected',
-        'data-removed','hidden','aria-hidden','class','style','id','name']
+        'data-removed','hidden','aria-hidden','class','style','id','name','href','data-action','data-cy','data-testid']
     });
     document.addEventListener('change',schedule,true);
     document.addEventListener('input',schedule,true);
@@ -719,24 +833,23 @@
     window.addEventListener('resize',schedule);
     scan();
   }
-  // Keep the same listener across both native page callbacks. A single
-  // delayed retry switches the expected port so a late first one cannot win.
-  let expected = 'family-port-v1';
-  window.familySharePending = expired => {
-    if (expired) {
-      window.removeEventListener('message',connect);
-      delete window.familySharePending;
-      window.familyShareInstalled = true;
-      unavailable = true;
-      updateButtons();
-      return true;
-    }
-    if (expected !== 'family-port-v1') return false;
-    expected = 'family-port-retry-v1';
+  // Register before scanning. The native page callbacks can retry without
+  // installing a second observer or accepting a port from an older offer.
+  window.familySharePending = key => {
+    if (port || !/^family-port-\d+$/.test(key)) return false;
+    candidate?.close();
+    candidate = null;
+    expected = key;
     return true;
   };
-  // Install the purchase guards even if Android is slow to deliver the port.
-  if (window.document) install();
-  window.addEventListener('message', connect);
+  window.addEventListener('message', connect, true);
+  if (window.document) {
+    timeout = setTimeout(()=>{
+      if (port) return;
+      unavailable = true;
+      updateButtons();
+    },6000);
+    install();
+  }
   return true;
 })();

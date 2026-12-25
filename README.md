@@ -11,6 +11,8 @@ Refresh the source in Morphe, confirm version **0.6.0**, then patch the compatib
 
 Bundle SHA-256 is `62d13398b4524f497ce3bcc5b79b87f91570dd7640b83793d913a39a30ee2ba4`. [Build and verification](https://github.com/drewksparks/amazon-accessibility/actions/runs/51630910745)
 
+**Unreleased changes** replace recognized product Add to cart buttons with **Send to Drew**, including the scrolling bottom bar. Sharing covers more search cards and retries automatically during page load. If it stays unavailable, go back and reopen the item. Prices show a decimal between separate dollars and cents. Messages drafts contain just the product details and links. Version 0.6.0 still has the earlier behavior.
+
 ## Sharing one item
 
 1. On a search result or product page, tap **Send to Drew**. For a specific size or color, open the product and choose it first.
@@ -21,7 +23,7 @@ The display name replaces Drew if you change it. Each draft includes the product
 
 **Send my cart to Drew** opens a draft for selected, loaded product rows. Scroll to load a long cart first. Two units of one product count as one row. Rows with no selection control or flag are treated as active. Saved items and recommendations are excluded. If the selection changes during a tap, review the count and try again. Quantity, selection and deletion remain available. The patch highlights **Undo** and **Keep shopping** only where Amazon provides the corresponding action.
 
-The number stays in Android app preferences and goes to Messages when drafting. The page receives the display name and a revision so a number change invalidates stale drafts. There is no SMS permission, automatic sending or sharing history. Repeated identical taps on sharing or settings within 1.2 seconds are ignored. If the connection fails twice, reload the page.
+The number stays in Android app preferences and goes to Messages when drafting. The page receives the display name and a revision so a number change invalidates stale drafts. There is no SMS permission, automatic sending or sharing history. Repeated identical taps on sharing or settings within 1.2 seconds are ignored. If a page cannot connect, go back and reopen it.
 
 ## Setup and controls
 
@@ -39,7 +41,7 @@ Open **Cart → Shopping settings** to change local preferences. All seven optio
 | Hide promotional clutter | Hides recognized timers, financing offers and recommendations. **Show deals and suggestions** reveals filtered Home cards. |
 | Hide Buy Now and checkout | Hides and guards recognized Buy Now and checkout controls, including implicit keyboard submission. Turning it off requires confirmation. |
 
-**These patches cannot guarantee that purchases are blocked.** Search sharing replaces recognized Add to cart controls. Product pages keep Add to cart below the sharing button. The patch never selects a purchase mode. Active and unclear recurring offers should remain visible. Check any subscription terms on the device.
+**These patches cannot guarantee that purchases are blocked.** Sharing replaces recognized Add to cart controls on search and product pages. A card needs a clear Amazon product ID or direct product link. Open the item if the button is missing. The patch never selects a purchase mode. Active and unclear recurring offers should remain visible. Check any subscription terms on the device.
 
 Large text layout emphasizes current prices, availability and delivery. Explicit model, size, color or pack details may appear below a search title. The patch keeps the full title for sharing and never guesses choices from its wording. When a cached search loses its position, it tries once to restore the tapped result. User input cancels the correction. On a cached product page, changed choices can trigger a review before sharing. These checks use temporary page memory and do not save browsing history.
 
@@ -56,7 +58,7 @@ CI also runs a synthetic Android 15 WebView with 200% text zoom and font scale 2
 ### Pixel 9a check before handoff
 
 1. Try a spare device first. Set display and font size to maximum. Check typed search, long titles, prices, late results, Back and rotation. Confirm the list stays put if you start scrolling.
-2. Choose a two-pack with quantity one. Verify the choices, price, availability, delivery, photos, reviews and any recurring charge. With TalkBack on, listen to the button label and review hint. Check focus after closing the viewer.
+2. Check prices with cents on a horizontal result and its product page. Choose a two-pack with quantity one. Verify the choices, availability, delivery, photos, reviews and any recurring charge. Scroll to the reviews and check **Send to Drew** on the bottom bar. With TalkBack on, listen to the button label and review hint. Check focus after closing the viewer.
 3. Tap **Send to Drew**. Check the recipient, details and variant link in Messages. Cancel, return and retry. Confirm nothing was sent. Try a selected cart with one unchecked item. Test Buy Now and checkout suppression only on offline fixtures.
 4. Change one setting, save, and reopen a page. Verify the recipient and purchase guards are unchanged. If reporting a layout issue, crop or redact all personal details.
 

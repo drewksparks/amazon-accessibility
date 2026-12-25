@@ -280,30 +280,49 @@ public final class FamilyShopping {
         return false;
     }
 
-    // Page commit and finish may both fire. Only the document that installed
-    // the listener can request a retry, and only while it is still waiting.
+    // WebView can deliver commit and finish back to back, or lose a callback
+    // during navigation. A newer attempt supersedes any pending retries.
     private static final WeakHashMap<WebView, Object> CONNECTIONS = new WeakHashMap<>();
+    private static long nextPort;
 
     public static void share(WebView view) {
+        if (view == null || android.os.Build.VERSION.SDK_INT < 23) return;
+        NativeProductBar.watch(view, null);
         Uri site = origin(view);
-        if (site == null || android.os.Build.VERSION.SDK_INT < 23) return;
-        view.evaluateJavascript(ShoppingOptions.configure(preferences(view.getContext()), Scripts.SHARE), result -> {
-            if (!"true".equals(result) || !site.equals(origin(view))) return;
-            Object attempt = new Object();
-            CONNECTIONS.put(view, attempt);
-            connect(view, site, attempt, false);
+        if (site == null) return;
+        Object attempt = new Object();
+        CONNECTIONS.put(view, attempt);
+        view.evaluateJavascript(ShoppingOptions.configure(preferences(view.getContext()), Scripts.SHARE), null);
+        offerPort(view, site, attempt, 0);
+    }
+
+    private static void offerPort(WebView view, Uri site, Object attempt, int retry) {
+        if (CONNECTIONS.get(view) != attempt || !site.equals(origin(view))) return;
+        // Arm the next check *before* evaluating. A lost result, port, or
+        // first recipient message must not leave the page waiting forever.
+        if (retry < 3) view.postDelayed(() -> offerPort(view, site, attempt, retry + 1), 1200L);
+        String key = "family-port-" + (++nextPort);
+        view.evaluateJavascript("window.familyShareInstalled ? false : window.familySharePending?.('" + key + "')", waiting -> {
+            if (CONNECTIONS.get(view) != attempt || !site.equals(origin(view))) return;
+            if ("true".equals(waiting)) connect(view, site, key);
+            else if ("false".equals(waiting)) CONNECTIONS.remove(view);
         });
     }
 
-    private static void connect(WebView view, Uri site, Object attempt, boolean retry) {
+    private static void connect(WebView view, Uri site, String key) {
+        NativeProductBar.waiting(view);
         WebMessagePort[] pair = view.createWebMessageChannel();
         WeakReference<WebView> owner = new WeakReference<>(view);
         pair[0].setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
             @Override public void onMessage(WebMessagePort port, WebMessage message) {
                 WebView web = owner.get();
                 String request = message.getData();
-                if (web == null || !web.isShown() || !site.equals(origin(web))
-                        || request == null) return;
+                if (web == null || !site.equals(origin(web)) || request == null) return;
+                if ("ready".equals(request)) {
+                    NativeProductBar.watch(web, port);
+                    return;
+                }
+                if (!web.isShown()) return;
                 Context context = web.getContext();
                 while (!(context instanceof Activity) && context instanceof ContextWrapper) {
                     context = ((ContextWrapper) context).getBaseContext();
@@ -317,26 +336,15 @@ public final class FamilyShopping {
                 }
             }
         });
-        String key = retry ? "family-port-retry-v1" : "family-port-v1";
         view.postWebMessage(new WebMessage(key, new WebMessagePort[]{pair[1]}), site);
         sendLabel(pair[0], preferences(view.getContext()));
-        view.postDelayed(() -> {
-            if (CONNECTIONS.get(view) != attempt || !site.equals(origin(view))) return;
-            view.evaluateJavascript("window.familySharePending?.(" + retry + ")", waiting -> {
-                if (CONNECTIONS.get(view) != attempt || !site.equals(origin(view))) return;
-                if ("true".equals(waiting)) {
-                    pair[0].close();
-                    if (!retry) connect(view, site, attempt, true);
-                }
-            });
-        }, 1500L);
     }
 
     static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences("family-shopping", Context.MODE_PRIVATE);
     }
 
-    private static String displayName(SharedPreferences prefs) {
+    static String displayName(SharedPreferences prefs) {
         // 0.3.0 saved only a number and always addressed Drew.
         return prefs.getString("name", "Drew");
     }
@@ -384,7 +392,7 @@ public final class FamilyShopping {
             }
         }
         if (settings || prefs.getString("recipient", "").isEmpty()) setup(activity, prefs, body, port);
-        else compose(activity, prefs.getString("recipient", ""), displayName(prefs), body);
+        else compose(activity, prefs.getString("recipient", ""), body);
     }
 
     private static String field(org.json.JSONObject row, String key, int max) {
@@ -399,8 +407,7 @@ public final class FamilyShopping {
         boolean cart = "cart".equals(kind);
         if (!cart && !"listing".equals(kind) && !"product".equals(kind)) throw new IllegalArgumentException();
         if (items.length() == 0 || (!cart && items.length() != 1)) throw new IllegalArgumentException();
-        StringBuilder text = new StringBuilder(cart
-                ? "can you look at these items in my cart?" : "what do you think of this?");
+        StringBuilder text = new StringBuilder();
         for (int n = 0; n < items.length(); n++) {
             org.json.JSONObject row = items.getJSONObject(n);
             String id = row.getString("id");
@@ -456,13 +463,13 @@ public final class FamilyShopping {
                     .putLong("revision", prefs.getLong("revision", 0L) + 1L).apply();
             dialog.dismiss();
             sendLabel(port, prefs);
-            if (body != null) compose(activity, value, label, body);
+            if (body != null) compose(activity, value, body);
         });
     }
 
-    private static void compose(Activity activity, String number, String label, String body) {
+    private static void compose(Activity activity, String number, String body) {
         Intent draft = new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null));
-        draft.putExtra("sms_body", label + ", " + body);
+        draft.putExtra("sms_body", body);
         try {
             activity.startActivity(draft);
         } catch (android.content.ActivityNotFoundException | SecurityException e) {

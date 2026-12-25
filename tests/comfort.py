@@ -41,8 +41,9 @@ with sync_playwright() as p:
         page.evaluate("""()=>{
           const c=new MessageChannel();
           window.messages=[];window.added=0;window.native=c.port1;
-          native.onmessage=e=>messages.push(e.data);
-          dispatchEvent(new MessageEvent('message',{data:'family-port-v1',ports:[c.port2]}));
+          native.onmessage=e=>e.data!=="ready" && messages.push(e.data);
+          window.familySharePending('family-port-1');
+          dispatchEvent(new MessageEvent('message',{data:'family-port-1',ports:[c.port2]}));
           native.postMessage('5\\nDrew');
         }""")
         page.wait_for_function("document.querySelector('.family-share')?.textContent.includes('Drew')")
@@ -116,8 +117,9 @@ with sync_playwright() as p:
     assert page.locator('#quantity').evaluate('el=>parseFloat(getComputedStyle(el).fontSize)>=32')
     assert not page.locator('#dealCountdownTimer').is_visible()
     assert page.locator('video').evaluate_all('els=>els.map(e=>e.autoplay)') == [True,False]
-    page.locator('#add-to-cart-button').dblclick()
-    assert page.evaluate('added') == 1
+    assert page.locator('#add-to-cart-button').is_disabled()
+    page.locator('#add-to-cart-button').evaluate('el=>el.click()')
+    assert page.evaluate('added') == 0
     page.evaluate("""()=>{
       dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
       dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
@@ -144,7 +146,7 @@ with sync_playwright() as p:
     assert page.locator('#buy-now-button').is_enabled() and page.locator('#buy-now-button').is_visible()
     assert page.locator('video').evaluate_all('els=>els.every(e=>e.autoplay)')
     assert send.is_visible()
-    print('Cached return, changed choice warning, duplicate Add and scoped promotions passed')
+    print('Cached return, changed choice warning, suppressed Add and scoped promotions passed')
 
     load('/gp/cart/view.html','''<div id="sc-active-cart"><div class="sc-list-item" data-asin="B000000008">Sample</div>
        <div class="sc-list-item-removed" data-asin="B000000002">

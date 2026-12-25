@@ -28,11 +28,13 @@ with sync_playwright() as p:
     def settle():
         page.evaluate('''async()=>{for(let i=0;i<4;i++) await new Promise(requestAnimationFrame)}''')
 
-    def connect(key='family-port-v1'):
+    def connect(key='family-port-1', offer=True):
+        if offer:
+            assert page.evaluate('key=>window.familySharePending(key)', key)
         page.evaluate("""key=>{
           const c = new MessageChannel();
           window.nativePort = c.port1;
-          nativePort.onmessage = e => messages.push(e.data);
+          nativePort.onmessage = e => e.data!=='ready' && messages.push(e.data);
           dispatchEvent(new MessageEvent('message',{data:key,ports:[c.port2]}));
           nativePort.postMessage('7\\nExample');
         }""", key)
@@ -65,11 +67,11 @@ with sync_playwright() as p:
     load(product, form + '<input type="number" id="quantity" value="1">' + buy + add + '</form>', pending=True)
     assert purchase.is_disabled() and not purchase.is_visible() and ask.is_disabled()
     assert not page.evaluate(share.rstrip().rstrip(';'))
-    assert page.evaluate('window.familySharePending(false)')
-    assert not page.evaluate('window.familySharePending(false)')
-    connect()  # first port arrived late
+    assert page.evaluate("window.familySharePending('family-port-1')")
+    assert page.evaluate("window.familySharePending('family-port-2')")
+    connect(offer=False)  # first port arrived late
     assert ask.is_disabled()
-    connect('family-port-retry-v1')
+    connect('family-port-2', offer=False)
     assert ask.get_attribute('aria-label') == 'Send to Example' and ask.is_enabled()
     assert page.evaluate('!window.familySharePending')
     page.locator('#quantity').press('Enter')
@@ -87,9 +89,23 @@ with sync_playwright() as p:
     assert ask.evaluate('e=>e===document.activeElement')
     assert draft()['qty'] == '1'
     load(product, add + buy, pending=True)
-    assert page.evaluate('window.familySharePending(false) && window.familySharePending(true)')
-    connect('family-port-retry-v1')
-    assert ask.is_disabled() and 'Reload' in ask.inner_text() and not purchase.is_visible()
+    page.evaluate("""()=>{
+      window.familySharePending('family-port-3');
+      const c = new MessageChannel();
+      window.lost = c.port1;
+      dispatchEvent(new MessageEvent('message',{data:'family-port-3',ports:[c.port2]}));
+    }""")
+    assert ask.is_disabled()
+    connect('family-port-4')
+    page.evaluate("lost.postMessage('Old name')")
+    settle()
+    assert ask.inner_text() == 'Send to Example'
+    load(product, add + buy, pending=True)
+    page.wait_for_function("document.querySelector('.family-share').textContent.includes('reopen')", timeout=8000)
+    assert ask.is_disabled() and not purchase.is_visible()
+    assert not page.evaluate(share.rstrip().rstrip(';'))
+    connect('family-port-5')
+    assert ask.is_enabled() and ask.count() == 1 and not page.evaluate('messages.length')
     print('Pending connection, retry, stale port, timeout, implicit purchase and focus checks passed')
 
     load(product, """
