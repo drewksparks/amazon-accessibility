@@ -5,13 +5,11 @@ Experimental Amazon Shopping patches for Morphe. Derived from
 by semicoloncolonel under GPL-3.0. See LICENSE and NOTICE. December 23-24, 2026 changes
 extract Amazon, trim the shared filters and build files, and add the patches below.
 
-**Current release [0.6.0](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-0.6.0.mpp)** · [Morphe source](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-bundle.json)
+## Live test feed
 
-Refresh the source in Morphe, confirm version **0.6.0**, then patch the compatible Amazon Shopping app and install the result. Refreshing the source alone leaves the installed app unchanged. Use the same local signing key for an update.
+[Add or refresh the Morphe source](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/main/patches-bundle.json) to get the latest passing build from `main`. Check the version, patch the compatible Amazon Shopping app, then install it with the same local signing key. Refreshing the feed alone leaves the installed app unchanged.
 
-Bundle SHA-256 is `62d13398b4524f497ce3bcc5b79b87f91570dd7640b83793d913a39a30ee2ba4`. [Build and verification](https://github.com/drewksparks/amazon-accessibility/actions/runs/51630910745)
-
-**Unreleased changes** replace recognized product Add to cart buttons with **Send to Drew**, including the scrolling bottom bar. Sharing covers more search cards and retries automatically during page load. If it stays unavailable, go back and reopen the item. Prices show a decimal between separate dollars and cents. Messages drafts contain just the product details and links. Version 0.6.0 still has the earlier behavior.
+These are test builds. Check the shopping flow on your device before handing it over. Earlier versioned bundles stay available for recovery.
 
 ## Sharing one item
 
@@ -47,11 +45,15 @@ Large text layout emphasizes current prices, availability and delivery. Explicit
 
 ## Build
 
-This repo includes no Amazon APK or signing key. Enable Actions on the fork and run **Amazon patch bundle** manually if needed. Download the .mpp artifact from a successful run. For local builds use JDK 17, Android SDK and GitHub Packages read credentials in GITHUB_ACTOR and GITHUB_TOKEN. Run `python3 generate.py` after web edits, then `bash gradlew clean :patches:buildAndroid`. Do not commit credentials.
+[Amazon patch bundle](https://github.com/drewksparks/amazon-accessibility/actions/workflows/build.yml) runs on pull requests, pushes to `main` and manual requests. Pull requests rehearse publication locally on the runner. On this repository's `main` branch, both a push and a manual run publish after the browser, archive and Android WebView checks pass. The publisher checks the artifact SHA-256 and commits the exact tested file, feed and Gradle version together. A superseded run skips publication. Failed tests leave the current feed in place.
+
+CI increments the live patch number before building, unless `gradle.properties` already specifies a higher version. The version in Morphe matches the bundle's internal version. For a manual retry, run the workflow on the latest `main`. The built-in GitHub Actions token needs permission to push to `main` only in the publish job.
+
+This repo includes no Amazon APK or signing key. For local builds use JDK 17, Android SDK and GitHub Packages read credentials in GITHUB_ACTOR and GITHUB_TOKEN. Run `python3 generate.py` after web edits, then `bash gradlew clean :patches:buildAndroid`. Do not commit credentials.
 
 ## Validation
 
-Run `python3 tests/bundle.py` after building to check the archive, manifest and embedded scripts. Run `node tests/share.mjs` for the simulated message path. With Python Playwright and Chromium installed, run `python3 tests/listings.py` for the offline fixtures. They cover 260–412 CSS pixel widths, large text, 250 results, delayed and recycled content, lost connectivity, recurring offers, photos, cart selection, repeated taps and keyboard submission.
+Run `python3 tests/feed.py` with Python 3.11 or newer to check feed advancement, mismatched downloads and preservation of older bundles. Run `python3 tests/bundle.py` after building to check the archive, manifest and embedded scripts. Run `node tests/share.mjs` for the simulated message path. With Python Playwright and Chromium installed, run `python3 tests/listings.py` for the offline fixtures. They cover 260–412 CSS pixel widths, large text, 250 results, delayed and recycled content, lost connectivity, recurring offers, photos, cart selection, repeated taps and keyboard submission.
 
 CI also runs a synthetic Android 15 WebView with 200% text zoom and font scale 2.0. It checks Back, rotation, accessible actions, a captured draft and settings. It has no Internet permission. It does not run Amazon, send a text or verify TalkBack speech.
 
@@ -64,6 +66,6 @@ CI also runs a synthetic Android 15 WebView with 200% text zoom and font scale 2
 
 ### Recovery
 
-For a layout problem, change one display setting and reopen the page. For a broken shopping flow, stop using the affected build. Keep the previous working installation package and its signing key private. The previous bundle is [0.5.0](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/845f49c1a56c45bcb7b7cae1324235d9eee9e80a/patches-0.5.0.mpp), which predates the new safeguards. Its SHA-256 is `4d147fba5078694451b2f7b28b19f2380faad0f9f8a213aaa0f7187c8982eb5b`.
+For a layout problem, change one display setting and reopen the page. For a broken shopping flow, stop using the affected build. Keep the previous working installation package and its signing key private. The [0.6.0 bundle before automatic publication](https://raw.githubusercontent.com/drewksparks/amazon-accessibility/1dce9eb35f891f874f7443da4790a2c3efc333a7/patches-0.6.0.mpp) has SHA-256 `62d13398b4524f497ce3bcc5b79b87f91570dd7640b83793d913a39a30ee2ba4`. It predates the fixes for sharing and decimal prices.
 
 To rebuild the previous setup, use the same compatible Amazon version, prior bundle and local app signing key. Only install in place if Android accepts it. A different signature or downgrade can block installation. Uninstalling can erase local settings and sign-in data. Recheck the recipient and draft before handing the phone back.
